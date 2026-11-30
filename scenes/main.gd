@@ -11,9 +11,13 @@ func _ready() -> void:
 	var si := args.find("--shot")
 	if si >= 0 and si + 2 < args.size():
 		_shot_later(args[si + 1], float(args[si + 2]))
+	var web := WebHooks.query_params()
+	var web_settings := WebHooks.settings_from_params(web)
 	if "--quickstart" in args:
 		_start({"lineup": RDSim.default_lineup(), "paths": {}, "personality": "counter", "max_chain_responses": 2,
 			"pause_mode": false, "seed": 12345, "autopilot": "--autopilot" in args})
+	elif not web_settings.is_empty():
+		_start(web_settings)
 	else:
 		_show_prematch()
 
@@ -58,3 +62,7 @@ func _start(settings: Dictionary) -> void:
 	var sp := args.find("--speed")   # dev helper: -- --speed 16
 	if sp >= 0 and sp + 1 < args.size():
 		b.speed = float(args[sp + 1])
+	var web_speed := WebHooks.speed_from_params(WebHooks.query_params())   # web: ?speed=4
+	if web_speed >= 0.0:
+		b.paused = web_speed == 0.0
+		b.speed = maxf(web_speed, 0.25)

@@ -61,7 +61,9 @@ func _ready() -> void:
 	vp = SubViewport.new()
 	vp.own_world_3d = true
 	vp.msaa_3d = Viewport.MSAA_4X
-	vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA
+	# FXAA / SSAO exist only in Forward+ / Mobile; the web build runs the Compatibility renderer.
+	if RenderingServer.get_current_rendering_method() != "gl_compatibility":
+		vp.screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA
 	vp.handle_input_locally = false
 	container.add_child(vp)
 	world = Node3D.new()

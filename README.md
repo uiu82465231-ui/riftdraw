@@ -51,6 +51,29 @@ pins), so all card targeting works exactly as in 2D. The Deploy screen keeps the
 & "D:\Godot_v4.7.2-stable_win64.exe\Godot_v4.7.2-stable_win64_console.exe" --headless --path D:\Projects\riftdraw -s res://tools/build_models.gd
 ```
 
+## Web build (GitHub Pages)
+
+`export_presets.cfg` has a single-threaded **Web** preset (`variant/thread_support=false`), so it runs on plain
+GitHub Pages with no SharedArrayBuffer / COOP-COEP headers. Desktop stays on Forward+; the web build uses the
+Compatibility (WebGL2) renderer via `rendering/renderer/rendering_method.web`. The same 3D scene, lights, glow,
+fog and the glowing river shader render in Compatibility mode (SSAO and FXAA are Forward+-only and are skipped).
+
+```powershell
+$G = "D:\Godot_v4.7.2-stable_win64.exe\Godot_v4.7.2-stable_win64_console.exe"
+New-Item -ItemType Directory -Force D:\Projects\riftdraw\build\web | Out-Null
+& $G --headless --path D:\Projects\riftdraw --export-release "Web" build/web/index.html
+cd D:\Projects\riftdraw\build\web; python -m http.server 8765   # then open http://localhost:8765/
+```
+
+**Browser-agent hooks (web only):** URL query parameters `?autopilot=1` (AI-vs-AI, skips Deploy),
+`?quickstart=1` (you play Blue), `?speed=4`, `?seed=123`, `?ai=rusher|trapper|counter`, `?cap=3`, `?pause=1`.
+`window.riftdrawDebug` (frozen object) and `window.riftdrawDebugJSON` (string) refresh every ~0.5s with match time,
+round, tower/base HP, hero levels, deck/hand counts, chain state and telemetry. Example:
+`http://localhost:8765/?autopilot=1&speed=4`.
+
+`.github/workflows/deploy-web.yml` runs the unit tests, exports the Web preset with Godot 4.7.2 and deploys
+`build/web` to GitHub Pages on every push to `main` (Settings -> Pages -> Source: GitHub Actions).
+
 ## Controls
 
 | Action | Input |

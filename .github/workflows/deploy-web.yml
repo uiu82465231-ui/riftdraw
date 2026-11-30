@@ -1,0 +1,95 @@
+name: Deploy Web build to GitHub Pages
+
+# Runs the headless tests, exports the single-threaded "Web" preset with Godot 4.7.2
+# (no SharedArrayBuffer / COOP-COEP headers needed) and publishes build/web to GitHub Pages.
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: pages
+  cancel-in-progress: true
+
+env:
+  GODOT_VERSION: "4.7.2"
+  GODOT_RELEASE: "4.7.2-stable"
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      # The full template pack is 1.3 GB; keep only the two web files we use and cache them.
+      - name: Cache Godot binary + web export templates
+        id: godot-cache
+        uses: actions/cache@v6
+        with:
+          path: |
+            ~/godot-bin
+            ~/.local/share/godot/export_templates/${{ env.GODOT_VERSION }}.stable
+          key: godot-${{ env.GODOT_RELEASE }}-web-nothreads-v1
+
+      - name: Download Godot + web export templates
+        if: steps.godot-cache.outputs.cache-hit != 'true'
+        run: |
+          set -euo pipefail
+          base="https://github.com/godotengine/godot-builds/releases/download/${GODOT_RELEASE}"
+          mkdir -p ~/godot-bin ~/.local/share/godot/export_templates/${GODOT_VERSION}.stable /tmp/dl
+          curl -fsSL -o /tmp/dl/godot.zip "$base/Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip"
+          unzip -q /tmp/dl/godot.zip -d ~/godot-bin
+          curl -fsSL -o /tmp/dl/templates.tpz "$base/Godot_v${GODOT_VERSION}-stable_export_templates.tpz"
+          unzip -q -j /tmp/dl/templates.tpz \
+            "*web_nothreads_release.zip" "*web_nothreads_debug.zip" "*version.txt" \
+            -d ~/.local/share/godot/export_templates/${GODOT_VERSION}.stable
+          rm -rf /tmp/dl
+
+      - name: Install Godot
+        run: |
+          set -euo pipefail
+          chmod +x ~/godot-bin/Godot_v${GODOT_VERSION}-stable_linux.x86_64
+          sudo ln -sf ~/godot-bin/Godot_v${GODOT_VERSION}-stable_linux.x86_64 /usr/local/bin/godot
+          godot --version
+          ls -la ~/.local/share/godot/export_templates/${GODOT_VERSION}.stable
+
+      - name: Import project (class cache + resources)
+        run: godot --headless --path . --import || true
+
+      - name: Run headless unit tests
+        run: godot --headless --path . -s res://tests/run_tests.gd
+
+      - name: Export Web build
+        run: |
+          set -euo pipefail
+          mkdir -p build/web
+          godot --headless --path . --export-release "Web" build/web/index.html
+          test -s build/web/index.html
+          test -s build/web/index.wasm
+          test -s build/web/index.pck
+          touch build/web/.nojekyll
+          ls -la build/web
+
+      - name: Configure Pages
+        uses: actions/configure-pages@v6
+
+      - name: Upload Pages artifact
+        uses: actions/upload-pages-artifact@v5
+        with:
+          path: build/web
+
+  deploy:
+    needs: build
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Deploy to GitHub Pages
+        id: deployment
+        uses: actions/deploy-pages@v5

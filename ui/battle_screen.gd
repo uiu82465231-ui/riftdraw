@@ -284,6 +284,7 @@ func _process(delta: float) -> void:
 			acc = 0.0
 	_drain_events()
 	_refresh(delta)
+	WebHooks.tick(sim, delta, speed, paused)
 
 
 func _set_speed(s: float) -> void:
