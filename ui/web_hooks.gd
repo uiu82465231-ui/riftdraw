@@ -9,6 +9,8 @@ extends RefCounted
 ##   ?seed=123      match seed          ?ai=rusher|trapper|counter   Red AI personality
 ##   ?cap=3         chain cap 1+3 (default 1+2)         ?pause=1  full-pause chains
 ##   ?tutorial=1    open the tutorial directly        ?challenge=1   open the Challenge directly
+##   ?deck=siege|crossing   Blue deck preset   ?aideck=siege|crossing   Red deck preset
+##                  (with ?quickstart / ?autopilot; without them old links keep the legacy deck)
 ##
 ## Read-only state hook, refreshed every ~0.5s while a match is on screen:
 ##   window.riftdrawDebug      -> object snapshot (see snapshot())
@@ -49,12 +51,17 @@ static func settings_from_params(p: Dictionary) -> Dictionary:
 	var pers := str(p.get("ai", "counter"))
 	if not RDAI.PERSONALITIES.has(pers):
 		pers = "counter"
-	return {
+	var s := {
 		"lineup": RDSim.default_lineup(), "paths": {}, "personality": pers,
 		"max_chain_responses": 3 if str(p.get("cap", "2")) == "3" else 2,
 		"pause_mode": str(p.get("pause", "0")) in ["1", "true"],
-		"seed": int(p.get("seed", "12345")), "autopilot": auto,
+		"seed": int(p.get("seed", "12345")), "seed_fixed": true, "autopilot": auto,
 	}
+	if p.has("deck"):
+		s["deck"] = str(p["deck"])
+	if p.has("aideck"):
+		s["ai_deck"] = str(p["aideck"])
+	return s
 
 
 static func speed_from_params(p: Dictionary) -> float:
@@ -88,7 +95,7 @@ static func snapshot(sim: RDSim, speed: float = 1.0, paused: bool = false) -> Di
 	var c := sim.cards
 	var tel := sim.telemetry.summary(sim)
 	return {
-		"phase": sim.phase, "time": snappedf(sim.game_time, 0.1), "round": sim.round_num,
+		"phase": sim.phase, "time": snappedf(sim.game_time, 0.1), "round": sim.round_num, "decks": sim.deck_ids.duplicate(),
 		"round_left": snappedf(sim.round_time_left(), 0.1), "tick": sim.tick, "seed": sim.seed_value,
 		"speed": speed, "paused": paused, "winner": sim.winner, "end_reason": sim.end_reason,
 		"towers": towers, "bases": bases, "heroes": heroes, "players": players,

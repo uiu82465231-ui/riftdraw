@@ -104,10 +104,12 @@ static func normal_settings(lineup: Dictionary) -> Dictionary:
 
 func _start(settings: Dictionary) -> void:
 	var data := RDData.load_default()
+	# No "deck" in the settings (old links, --quickstart, Autopilot, Tutorial -> match) = legacy deck.
 	sim = RDSim.new(data, {
 		"seed": int(settings["seed"]),
 		"max_chain_responses": int(settings["max_chain_responses"]),
 		"pause_mode": bool(settings["pause_mode"]),
+		"decks": [String(settings.get("deck", data.default_deck)), String(settings.get("ai_deck", data.default_deck))],
 	})
 	sim.controllers[1] = RDAI.new(1, String(settings["personality"]), data, int(settings["seed"]) + 1)
 	var r := sim.submit({"type": "deploy", "team": 0, "lineup": settings["lineup"], "paths": settings["paths"]})

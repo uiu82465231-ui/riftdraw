@@ -49,3 +49,85 @@ func test_draw_and_link_events_carry_facts() -> void:
 		if e["type"] == "link_resolved" and e["card"] == "brace":
 			amount = float(e["amount"])
 	near(amount, float(sim.data.cards["brace"]["shield"]) + float(sim.data.cards["brace"]["shield_per_level"]) * kn.level, 0.01, "brace link carries its real shield amount")
+
+
+# ------------------------------------------------------------------ deck presets
+
+func _composition(sim: RDSim, team: int) -> Dictionary:
+	var counts := {}
+	var pl: RDPlayer = sim.players[team]
+	for cid in pl.deck:
+		counts[cid] = int(counts.get(cid, 0)) + 1
+	for c in pl.hand:
+		counts[c["id"]] = int(counts.get(c["id"], 0)) + 1
+	return counts
+
+
+func _nonzero(d: Dictionary) -> Dictionary:
+	var out := {}
+	for k in d:
+		if int(d[k]) > 0:
+			out[k] = int(d[k])
+	return out
+
+
+func test_presets_are_valid_24_card_decks() -> void:
+	var data := RDData.load_default()
+	eq(data.selectable_decks(), ["siege", "crossing"], "two selectable presets")
+	for did in ["legacy", "siege", "crossing"]:
+		eq(data.validate_deck(did), [], "%s passes validation" % did)
+		eq(data.deck_list(did).size(), 24, "%s has 24 cards" % did)
+	eq(data.deck_list("legacy"), data.starter_deck(), "legacy == the pre-preset starter list (same order -> same shuffle)")
+	for did in ["siege", "crossing"]:
+		var c := data.deck_counts(did)
+		check(int(c["mark_for_siege"]) + int(c["siege_strike"]) > 0, "%s can attack towers" % did)
+		check(int(c["brace"]) + int(c["phase_step"]) + int(c["anchor_sigil"]) > 0, "%s has basic responses" % did)
+	check(int(data.deck_counts("siege")["siege_strike"]) > int(data.deck_counts("crossing")["siege_strike"]), "Siege leans on Siege Strike")
+	check(int(data.deck_counts("crossing")["false_crossing"]) > int(data.deck_counts("siege")["false_crossing"]), "Crossing Control leans on traps")
+	eq(data.resolve_deck_id("nope"), "legacy", "unknown id falls back to legacy")
+
+
+func test_chosen_deck_is_really_used() -> void:
+	var sim := RDSim.new(RDData.load_default(), {"seed": 11, "decks": ["siege", "crossing"]})
+	eq(sim.deck_ids, ["siege", "crossing"], "deck ids stored")
+	eq(_composition(sim, 0), _nonzero(sim.data.deck_counts("siege")), "Blue hand + deck = Siege preset")
+	eq(_composition(sim, 1), _nonzero(sim.data.deck_counts("crossing")), "Red hand + deck = Crossing Control preset")
+	eq(sim.telemetry.summary(sim)["decks"], ["siege", "crossing"], "telemetry records the decks")
+	var old := RDSim.new(RDData.load_default(), {"seed": 11})
+	eq(old.deck_ids, ["legacy", "legacy"], "setup without decks -> legacy")
+
+
+func test_ai_view_uses_opponent_preset_counts_only() -> void:
+	var sim := RDSim.new(RDData.load_default(), {"seed": 3, "decks": ["crossing", "siege"]})
+	sim.quick_deploy()
+	var v := RDView.build(sim, 1)   # Red AI's view
+	eq(v["enemy"]["deck_id"], "crossing", "AI sees Blue's public preset id")
+	eq(v["deck_list"], sim.data.deck_counts("crossing"), "AI odds use Blue's real preset counts")
+	eq(v["my_deck_id"], "siege", "own preset for reference")
+	check(not v["enemy"].has("hand") and not v["enemy"].has("deck"), "no enemy hand / deck order in the view")
+	var ai := RDAI.new(1, "counter", sim.data, 1)
+	var odds := ai.trap_odds(v)
+	near(odds["false_crossing"], 0.5, 0.001, "Crossing Control 4 FC / 4 Snare -> 50%")
+	var v2 := RDView.build(RDSim.new(RDData.load_default(), {"seed": 3, "decks": ["siege", "siege"]}), 1)
+	near(ai.trap_odds(v2)["false_crossing"], 2.0 / 3.0, 0.001, "Siege 2 FC / 1 Snare -> 67%")
+
+
+func _ai_match(setup: Dictionary) -> RDSim:
+	var sim := RDSim.new(RDData.load_default(), setup.duplicate(true))
+	sim.controllers[0] = RDAI.new(0, "trapper", sim.data, 5)
+	sim.controllers[1] = RDAI.new(1, "rusher", sim.data, 6)
+	for i in 1600:
+		sim.step()
+	return sim
+
+
+func test_replay_new_deck_and_legacy_setups() -> void:
+	var a := _ai_match({"seed": 21, "decks": ["siege", "crossing"]})
+	var r := RDSim.replay(a.match_setup(), a.command_log, 1600)
+	eq(r.state_hash(), a.state_hash(), "seed + setup (decks) + commands replays a preset match")
+	eq(r.deck_ids, ["siege", "crossing"], "replay rebuilt the same decks")
+	var b := _ai_match({"seed": 21})
+	var old_setup := {"seed": 21}   # a pre-preset replay has no decks key
+	var rb := RDSim.replay(old_setup, b.command_log, 1600)
+	eq(rb.state_hash(), b.state_hash(), "old replay without decks still replays (legacy deck)")
+	check(a.state_hash() != b.state_hash(), "different decks -> different match")

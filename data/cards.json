@@ -1,5 +1,22 @@
 {
-  "_doc": "Starter 24-card deck. type: hero_command (opens chains only, needs its hero alive, 8s per-hero cooldown), response (open or respond), removal (open or respond), trap (Set face-down on a bridge outside chains). 'hero' marks cards that belong to a hero (Dead Hero Card Relief).",
+  "_doc": "Starter 24-card deck. type: hero_command (opens chains only, needs its hero alive, 8s per-hero cooldown), response (open or respond), removal (open or respond), trap (Set face-down on a bridge outside chains). 'hero' marks cards that belong to a hero (Dead Hero Card Relief). 'count' = the legacy deck (builds before deck presets). 'decks' = match deck presets; the chosen preset ids are public match setup.",
+  "deck_size": 24,
+  "max_copies": 4,
+  "default_deck": "legacy",
+  "decks": {
+    "legacy": {"name": "Standard (legacy)", "selectable": false,
+      "style": "The original mixed starter deck (used by old links, replays, Tutorial, Challenge and Autopilot).",
+      "key_cards": ["rift_burst", "phase_step", "false_crossing"],
+      "cards": {"rift_burst": 3, "phase_step": 3, "anchor_sigil": 3, "brace": 3, "false_crossing": 3, "snare_decoy": 3, "backrow_breaker": 2, "mark_for_siege": 2, "siege_strike": 2}},
+    "siege": {"name": "Siege", "selectable": true,
+      "style": "Mark a tower, Siege Strike it, open the Base. Enough Breakers and shields to push through.",
+      "key_cards": ["mark_for_siege", "siege_strike", "backrow_breaker"],
+      "cards": {"mark_for_siege": 4, "siege_strike": 4, "rift_burst": 3, "brace": 3, "backrow_breaker": 3, "phase_step": 2, "anchor_sigil": 2, "false_crossing": 2, "snare_decoy": 1}},
+    "crossing": {"name": "Crossing Control", "selectable": true,
+      "style": "Own the bridges: traps on every crossing, Breakers for theirs, answers in the Chain.",
+      "key_cards": ["false_crossing", "snare_decoy", "backrow_breaker"],
+      "cards": {"false_crossing": 4, "snare_decoy": 4, "backrow_breaker": 4, "anchor_sigil": 3, "phase_step": 2, "brace": 2, "rift_burst": 2, "siege_strike": 2, "mark_for_siege": 1}}
+  },
   "cards": [
     {"id": "rift_burst", "name": "Rift Burst", "type": "hero_command", "hero": "vesper", "target": "area", "count": 3,
      "radius": 110, "damage": 170, "damage_per_level": 22,

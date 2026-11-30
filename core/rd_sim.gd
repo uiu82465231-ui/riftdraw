@@ -26,6 +26,7 @@ var game_time: float = 0.0
 var phase: String = "deploy"        # deploy, battle, over
 var pause_mode: bool = false
 var max_chain_responses: int = 2
+var deck_ids: Array = ["legacy", "legacy"]   # deck preset per team (public match setup)
 
 var units: Array = []
 var unit_by_id: Dictionary = {}
@@ -58,6 +59,10 @@ func _init(p_data: RDData = null, p_opts: Dictionary = {}) -> void:
 	rng = RDRng.new(seed_value)
 	pause_mode = bool(opts.get("pause_mode", false))
 	max_chain_responses = int(opts.get("max_chain_responses", bal.get("max_chain_responses", 2)))
+	# Old setups / links / replays have no "decks" -> the legacy deck for both sides.
+	var dk: Array = opts.get("decks", [])
+	for t in 2:
+		deck_ids[t] = data.resolve_deck_id(String(dk[t]) if t < dk.size() else data.default_deck)
 	map = RDMap.new(data.map)
 	telemetry = RDTelemetry.new()
 	for t in 2:
@@ -123,6 +128,28 @@ func _run_controllers(real_dt: float) -> void:
 			submit(cmd)
 			if phase == "over":
 				return
+
+
+## Everything needed (with the command log) to replay this match: seed, decks and rule options.
+func match_setup() -> Dictionary:
+	return {"seed": seed_value, "decks": deck_ids.duplicate(), "max_chain_responses": max_chain_responses,
+		"pause_mode": pause_mode, "spawn_waves": combat.spawn_waves, "spawn_jungle": combat.spawn_jungle,
+		"spawn_boss": combat.spawn_boss}
+
+
+## Rebuild a match from match_setup() + command_log and run it to `ticks` (no controllers).
+static func replay(setup: Dictionary, log: Array, ticks: int, p_data: RDData = null) -> RDSim:
+	var r := RDSim.new(p_data if p_data != null else RDData.load_default(), setup.duplicate(true))
+	var li := 0
+	while li < log.size() and int(log[li]["tick"]) == 0:
+		r.submit(log[li]["cmd"])
+		li += 1
+	for i in ticks:
+		r.step()
+		while li < log.size() and int(log[li]["tick"]) == r.tick:
+			r.submit(log[li]["cmd"])
+			li += 1
+	return r
 
 
 func round_time_left() -> float:

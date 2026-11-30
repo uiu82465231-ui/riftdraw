@@ -66,7 +66,12 @@ static func build(sim, team: int) -> Dictionary:
 		"backrow": eb,
 		"discard": en.discard.duplicate(),
 	}
-	v["deck_list"] = sim.data.deck_counts()
+	# Deck presets are public match setup: the opponent's list (counts only - never order, hand or
+	# face-down ids) is what the AI uses to estimate face-down cards. Own list for reference.
+	v["deck_list"] = sim.data.deck_counts(String(sim.deck_ids[1 - team]))
+	v["enemy"]["deck_id"] = String(sim.deck_ids[1 - team])
+	v["my_deck_id"] = String(sim.deck_ids[team])
+	v["my_deck_list"] = sim.data.deck_counts(String(sim.deck_ids[team]))
 	# --- battlefield (full unit vision in Phase 1; fog applies to cards)
 	var us: Array = []
 	for u in sim.units:

@@ -47,6 +47,7 @@ func summary(sim) -> Dictionary:
 		"trap_destroyed_pct": snappedf(trap_destroyed_pct(), 0.01),
 		"rounds": sim.round_num,
 		"max_chain_responses": sim.max_chain_responses,
+		"decks": sim.deck_ids.duplicate(),
 	}
 
 

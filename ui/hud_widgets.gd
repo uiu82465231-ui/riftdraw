@@ -156,7 +156,7 @@ class DeckWidget extends Control:
 			draw_style_box(UIKit.box(Color(0.18, 0.2, 0.3), UIKit.TEAL.darkened(0.4), 6, 1), Rect2(dr.position + Vector2(k * 3, -k * 3), dr.size))
 		var warn := pl.deck.size() == 0
 		UIKit.text_outlined(self, dr.get_center() + Vector2(4, 4), str(pl.deck.size()), 26, UIKit.HP_RED if warn else Color.WHITE)
-		UIKit.text(self, Vector2(10, 20), "DECK", 12, UIKit.MUTED)
+		UIKit.text(self, Vector2(10, 20), "DECK  %s" % sim.data.deck_name(String(sim.deck_ids[team])), 12, UIKit.MUTED, HORIZONTAL_ALIGNMENT_LEFT, size.x - 16)
 		# round ring
 		var rc := Vector2(122, 66)
 		var round_len := float(sim.bal["round_seconds"])
@@ -271,6 +271,7 @@ class EnemyPanel extends Control:
 		var pl: RDPlayer = sim.players[team]
 		draw_style_box(UIKit.box(UIKit.PANEL, UIKit.RED.darkened(0.3), 10, 1), Rect2(Vector2.ZERO, size))
 		UIKit.text(self, Vector2(10, 22), "ENEMY (Red AI)", 15, UIKit.RED)
+		UIKit.text(self, Vector2(130, 22), "Deck: %s" % sim.data.deck_name(String(sim.deck_ids[team])), 12, UIKit.MUTED, HORIZONTAL_ALIGNMENT_RIGHT, size.x - 140)
 		UIKit.text(self, Vector2(10, 44), "Hand %d   Deck %d   Draw %d/2" % [pl.hand.size(), pl.deck.size(), pl.progress], 13, UIKit.TEXT)
 		for k in pl.hand.size():
 			draw_style_box(UIKit.box(Color(0.3, 0.12, 0.12), UIKit.RED.darkened(0.2), 4, 1), Rect2(10 + k * 22, 54, 20, 30))

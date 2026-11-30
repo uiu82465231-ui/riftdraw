@@ -451,6 +451,38 @@ func _run() -> void:
 	mc.queue_free()
 	await _frames(3)
 
+	# --- Phase 4: deck presets on the Deploy screen
+	var md: Node = load("res://scenes/main.gd").new()
+	root.add_child(md)
+	await _frames(3)
+	var dp: PrematchScreen = md.current
+	ck(dp.deck_buttons.size() == 2 and dp.deck_buttons.has("siege") and dp.deck_buttons.has("crossing"), "Deploy shows the Siege and Crossing Control presets")
+	ck(dp.deck_id == "siege" and (dp.deck_buttons["siege"] as Button).button_pressed, "Siege is selected by default")
+	var card_txt := ""
+	for l in (dp.deck_buttons["crossing"] as Button).get_child(0).get_children():
+		card_txt += (l as Label).text + " | "
+	ck(card_txt.find("Crossing Control   (24 cards)") >= 0 and card_txt.find("Key cards: False Crossing x4") >= 0, "preset card shows name, total and key cards: " + card_txt.left(120))
+	(dp.deck_buttons["crossing"] as Button).emit_signal("pressed")
+	ck(dp.deck_id == "crossing" and (dp.deck_buttons["crossing"] as Button).button_pressed and not (dp.deck_buttons["siege"] as Button).button_pressed, "clicking a preset selects it")
+	var starts := [0]
+	dp.confirmed.connect(func(_s): starts[0] += 1)
+	dp._confirm()
+	dp._confirm()   # rapid double-click
+	ck(starts[0] == 1, "double-click on Confirm starts the match once")
+	await _frames(4)
+	var db: BattleScreen = md.current
+	ck(db is BattleScreen and db.sim.deck_ids == ["crossing", "legacy"], "match uses the chosen deck (Blue Crossing Control, bot legacy): %s" % str(db.sim.deck_ids if db else []))
+	var comp := {}
+	for cid in db.sim.players[0].deck:
+		comp[cid] = int(comp.get(cid, 0)) + 1
+	for c in db.sim.players[0].hand:
+		comp[c["id"]] = int(comp.get(c["id"], 0)) + 1
+	ck(int(comp.get("false_crossing", 0)) == 4 and int(comp.get("snare_decoy", 0)) == 4 and int(comp.get("mark_for_siege", 0)) == 1, "Blue's 24 cards are the Crossing Control list")
+	ck(db.sim.telemetry.summary(db.sim)["decks"] == ["crossing", "legacy"], "telemetry records the decks")
+	ck(errs.count == 0, "no script errors in the deck preset flow" + ("" if errs.count == 0 else ": " + errs.last))
+	md.queue_free()
+	await _frames(3)
+
 	# --- autopilot match through the HUD at 4x
 	var sim2 := RDSim.new(RDData.load_default(), {"seed": 11})
 	sim2.controllers[1] = RDAI.new(1, "trapper", sim2.data, 12)

@@ -39,7 +39,7 @@ func new_card_uid() -> int:
 func setup_decks() -> void:
 	for t in 2:
 		var pl: RDPlayer = sim.players[t]
-		var deck := data.starter_deck()
+		var deck := data.deck_list(String(sim.deck_ids[t]))
 		sim.rng.shuffle(deck)
 		pl.deck = deck
 		for i in int(bal["starting_hand"]):
