@@ -17,7 +17,7 @@ var selected_mode: String = ""
 var autopilot: RDAI = null
 var saved_telemetry: bool = false
 
-var map_view: MapView
+var map_view: BattleView3D
 var hero_panels: Array = []
 var hand_box: HBoxContainer
 var deck_widget: HudWidgets.DeckWidget
@@ -85,7 +85,7 @@ func _build() -> void:
 	add_child(menu)
 
 	# map
-	map_view = MapView.new()
+	map_view = BattleView3D.new()
 	map_view.sim = sim
 	map_view.my_team = ME
 	map_view.position = Vector2(334, 48)

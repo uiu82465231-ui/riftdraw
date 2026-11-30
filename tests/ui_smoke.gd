@@ -116,6 +116,29 @@ func _run() -> void:
 	b._respawn("bot")
 	ck(ve.alive and ve.assignment == "bot", "respawn button respawns in the chosen lane")
 
+	# 3D picking: screen <-> map round trip and screen-space unit/pin/bridge picks
+	var v: BattleView3D = b.map_view
+	await _frames(5)
+	var worst := 0.0
+	for p in [sim.map.bridges[0]["pos"], sim.map.bridges[2]["pos"], sim.map.camps[1]["pos"], sim.map.boss_pos, sim.combat.tower(1, "top").pos]:
+		var sp := v.world_to_screen(p, WorldMap3D.LANE_Y)
+		worst = maxf(worst, v.screen_to_world(sp).distance_to(p))
+	ck(worst < 2.0, "3D raycast maps screen clicks back onto map coords (max error %.2f units)" % worst)
+	var tower := sim.combat.tower(1, "bot")
+	v.last_click_screen = v._unit_screen(tower)
+	var picked := v.pick_unit(Vector2.ZERO, func(x): return x.is_structure() and x.team == 1)
+	ck(picked == tower, "screen-space click on a 3D tower picks that tower")
+	var hero := sim.combat.hero_unit(1, "knight")
+	if hero.alive:
+		v.last_click_screen = v._unit_screen(hero)
+		ck(v.pick_unit(Vector2.ZERO, func(x): return x.kind == "hero" and x.team == 1) == hero, "screen-space click on a 3D hero picks that hero")
+	var ps := sim.debug_set_trap(1, "false_crossing", 4, sim.game_time, sim.round_num)
+	v.last_click_screen = v.world_to_screen(v.pin_pos(1, 4), 0.42)
+	ck(v.pick_pin(Vector2.ZERO, 1) == ps, "screen-space click on a 3D trap pin picks its Backrow slot")
+	v.last_click_screen = Vector2(-1, -1)
+	var bsp := v.world_to_screen(sim.map.bridges[3]["pos"], WorldMap3D.LANE_Y)
+	ck(v.pick_bridge(v.screen_to_world(bsp)) == 3, "clicking the South Ford in 3D targets bridge 3")
+
 	# orders + debug panel
 	var kn := sim.combat.hero_unit(0, "knight")
 	sim.submit({"type": "order_hero", "team": 0, "hero": kn.uid, "assignment": "jungle"})
