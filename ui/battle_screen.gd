@@ -66,6 +66,8 @@ var _chain_sig: String = ""
 var pressure_label: Label
 var lethal_panel: PanelContainer
 var lethal_label: Label
+var card_preview: CardView.CardPreview
+var _hover_card_uid: int = -1
 var _lethal_sig: String = ""
 var _lethal_until: float = 0.0
 
@@ -221,6 +223,12 @@ func _build() -> void:
 	lethal_label = UIKit.label("", 16, Color(1, 0.85, 0.8))
 	lethal_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	lethal_panel.add_child(lethal_label)
+
+	card_preview = CardView.CardPreview.new()
+	card_preview.size = Vector2(300, 470)
+	card_preview.visible = false
+	card_preview.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(card_preview)
 
 	# overlays
 	toast_label = UIKit.label("", 18, Color(1, 0.9, 0.6))
@@ -787,6 +795,7 @@ func _refresh_hand() -> void:
 			cv.hotkey = str(i + 1)
 			cv.clicked.connect(_on_card_clicked)
 			cv.right_clicked.connect(_on_card_right_clicked)
+			cv.hovered.connect(_on_card_hovered)
 			hand_box.add_child(cv)
 			i += 1
 		if me.hand_index(selected_uid) < 0:
@@ -831,7 +840,37 @@ func _refresh_chain_controls() -> void:
 		"enemy_hero": "Click an enemy hero", "bridge": "Click a glowing bridge / ford to Set the trap",
 		"enemy_backrow": "Click an enemy pin on the map or an enemy Backrow slot (right panel)",
 		"enemy_structure": "Click an enemy Tower / Base"}.get(selected_mode, selected_mode) + "   (Esc / right-click cancels)"
-	hint_label.text = "Click a card, then its target. Keys 1-7 select cards, Space passes, P pauses. Hero Commands need their hero alive (8s per-hero cooldown). Traps are Set on a bridge/ford (1 per bridge). Right-click a dead hero's card for Relief (+1, once per Round)."
+	var sel_i: int = sim.players[ME].hand_index(selected_uid)
+	if sel_i >= 0:
+		var sd: Dictionary = sim.data.cards[sim.players[ME].hand[sel_i]["id"]]
+		hint_label.text = "SELECTED: %s  (%s)\n%s" % [sd["name"], UIKit.card_type_label(String(sd["type"])), sd.get("text", "")]
+		hint_label.add_theme_color_override("font_color", UIKit.TEXT)
+	else:
+		hint_label.text = "Click a card, then its target. Keys 1-7 select cards, Space passes, P pauses. Hero Commands need their hero alive (8s per-hero cooldown). Traps are Set on a bridge/ford (1 per bridge). Right-click a dead hero's card for Relief (+1, once per Round)."
+		hint_label.add_theme_color_override("font_color", UIKit.MUTED)
+	_refresh_card_preview()
+
+
+func _on_card_hovered(uid: int, on: bool) -> void:
+	if on:
+		_hover_card_uid = uid
+	elif _hover_card_uid == uid:
+		_hover_card_uid = -1
+
+
+## Hover = full card above the hand (never while targeting: the map must stay clear).
+func _refresh_card_preview() -> void:
+	var i: int = sim.players[ME].hand_index(_hover_card_uid)
+	if i < 0 or selected_mode != "" or result_panel.visible:
+		card_preview.visible = false
+		return
+	var cid := String(sim.players[ME].hand[i]["id"])
+	var cp: Dictionary = sim.cards.can_play(ME, _hover_card_uid)
+	var note := "" if cp["ok"] else "Can't play now: " + String(cp.get("reason", ""))
+	for cv in hand_box.get_children():
+		if cv is CardView and (cv as CardView).uid == _hover_card_uid:
+			card_preview.position = Vector2(clampf((cv as Control).global_position.x - 75.0, 336.0, 1586.0 - card_preview.size.x), 896.0 - card_preview.size.y - 6.0)
+	card_preview.show_card(sim.data.cards[cid], note)
 
 
 func _refresh_respawn() -> void:

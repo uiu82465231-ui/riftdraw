@@ -1,0 +1,38 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="480" height="300" viewBox="0 0 480 300">
+  <defs>
+    <radialGradient id="impact" cx="50%" cy="50%" r="50%">
+      <stop offset="0" stop-color="#fff6d6"/>
+      <stop offset="0.35" stop-color="#ffb347" stop-opacity="0.9"/>
+      <stop offset="1" stop-color="#c0392b" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="blade" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#e8eef8"/>
+      <stop offset="1" stop-color="#7d8aa0"/>
+    </linearGradient>
+  </defs>
+  <rect width="480" height="300" fill="#140c0a"/>
+  <rect x="0" y="252" width="480" height="48" fill="#211814"/>
+  <!-- tower being split -->
+  <path d="M272 256 L272 112 L300 112 L300 96 L322 96 L322 112 L346 112 L346 96 L368 96 L368 112 L392 112 L392 256 Z" fill="#4a4a55" stroke="#141418" stroke-width="4"/>
+  <g stroke="#ffcf6b" stroke-width="5" fill="none" stroke-linejoin="round">
+    <path d="M334 116 L322 150 L344 172 L324 206 L340 254"/>
+    <path d="M322 150 L292 168"/><path d="M344 172 L380 190"/>
+  </g>
+  <circle cx="330" cy="140" r="110" fill="url(#impact)"/>
+  <!-- falling stones -->
+  <g fill="#5e5e6a" stroke="#141418" stroke-width="3">
+    <path d="M402 120 L428 112 L432 136 L410 140 Z"/><path d="M412 200 L436 196 L430 220 Z"/>
+    <path d="M250 214 L232 222 L240 200 Z"/>
+  </g>
+  <!-- the Knight's greatsword coming down -->
+  <g transform="rotate(-38 210 120)">
+    <rect x="96" y="104" width="230" height="30" fill="url(#blade)" stroke="#2a3140" stroke-width="3"/>
+    <path d="M326 104 L360 119 L326 134 Z" fill="#e8eef8" stroke="#2a3140" stroke-width="3"/>
+    <rect x="84" y="92" width="14" height="54" fill="#d9a441"/>
+    <rect x="40" y="110" width="46" height="18" fill="#5a3a20"/>
+    <circle cx="36" cy="119" r="11" fill="#d9a441"/>
+  </g>
+  <g stroke="#fff2c2" stroke-width="4" stroke-linecap="round" opacity="0.8">
+    <line x1="150" y1="40" x2="250" y2="100"/><line x1="120" y1="90" x2="230" y2="140"/>
+  </g>
+</svg>

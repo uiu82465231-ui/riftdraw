@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="480" height="300" viewBox="0 0 480 300">
+  <defs>
+    <radialGradient id="bg" cx="50%" cy="50%" r="70%">
+      <stop offset="0" stop-color="#2c1840"/>
+      <stop offset="1" stop-color="#0a0612"/>
+    </radialGradient>
+    <radialGradient id="flash" cx="50%" cy="50%" r="50%">
+      <stop offset="0" stop-color="#ffffff"/>
+      <stop offset="0.35" stop-color="#e0b8ff" stop-opacity="0.9"/>
+      <stop offset="1" stop-color="#8a3dff" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="480" height="300" fill="url(#bg)"/>
+  <circle cx="250" cy="160" r="120" fill="url(#flash)"/>
+  <!-- the face-down card breaking in two -->
+  <g transform="rotate(-14 190 165)">
+    <path d="M150 90 L238 90 L222 150 L240 176 L226 240 L150 240 Z" fill="#20303f" stroke="#6fe3d8" stroke-width="5"/>
+    <path d="M170 110 L218 110 M170 214 L208 214" stroke="#6fe3d8" stroke-width="3"/>
+    <text x="178" y="186" font-family="sans-serif" font-size="56" font-weight="bold" fill="#6fe3d8">?</text>
+  </g>
+  <g transform="rotate(16 320 150)">
+    <path d="M262 80 L346 80 L346 230 L270 230 L284 170 L264 144 Z" fill="#20303f" stroke="#6fe3d8" stroke-width="5"/>
+    <path d="M286 100 L330 100 M290 206 L330 206" stroke="#6fe3d8" stroke-width="3"/>
+  </g>
+  <!-- shards -->
+  <g fill="#9ff0e8" stroke="#ffffff" stroke-width="1.5">
+    <path d="M246 70 L258 52 L262 74 Z"/><path d="M226 254 L240 270 L216 268 Z"/>
+    <path d="M300 258 L318 272 L296 276 Z"/><path d="M200 60 L190 40 L210 48 Z"/>
+    <path d="M360 120 L384 112 L374 132 Z"/><path d="M120 200 L100 214 L112 190 Z"/>
+  </g>
+  <!-- strike bolt -->
+  <path d="M300 0 L262 92 L290 96 L240 190 L322 82 L292 80 L330 0 Z" fill="#f3e2ff" stroke="#b46bff" stroke-width="5"/>
+</svg>

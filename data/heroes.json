@@ -3,7 +3,7 @@
   "exp_curve": {"base": 120, "per_level": 80, "max_level": 10},
   "heroes": [
     {
-      "id": "knight", "name": "Tower-Shield Knight", "short": "KN", "role": "Tank", "color": "#4f7fd6",
+      "id": "knight", "portrait": "res://assets/portraits/knight.png", "name": "Tower-Shield Knight", "short": "KN", "role": "Tank", "color": "#4f7fd6",
       "base": {"hp": 900, "atk": 40, "armor": 35, "range": 45, "attack_interval": 1.1, "speed": 62, "aggro": 170},
       "growth": {"hp": 95, "atk": 4, "armor": 3.5, "cdr": 0.02},
       "skills": [
@@ -12,7 +12,7 @@
       ]
     },
     {
-      "id": "vesper", "name": "Vesper - Ring Mage", "short": "VE", "role": "Mage", "color": "#3fc6b0",
+      "id": "vesper", "portrait": "res://assets/portraits/vesper.png", "name": "Vesper - Ring Mage", "short": "VE", "role": "Mage", "color": "#3fc6b0",
       "base": {"hp": 600, "atk": 38, "armor": 15, "range": 140, "attack_interval": 1.2, "speed": 60, "aggro": 180},
       "growth": {"hp": 65, "atk": 4.5, "armor": 2, "cdr": 0.02},
       "skills": [
@@ -21,7 +21,7 @@
       ]
     },
     {
-      "id": "archer", "name": "Red-Scarf Archer", "short": "AR", "role": "Ranged", "color": "#d6584f",
+      "id": "archer", "portrait": "res://assets/portraits/archer.png", "name": "Red-Scarf Archer", "short": "AR", "role": "Ranged", "color": "#d6584f",
       "base": {"hp": 620, "atk": 46, "armor": 15, "range": 160, "attack_interval": 0.95, "speed": 63, "aggro": 190},
       "growth": {"hp": 68, "atk": 6, "armor": 2, "cdr": 0.02},
       "skills": [
@@ -30,7 +30,7 @@
       ]
     },
     {
-      "id": "lantern", "name": "Lantern Support", "short": "LS", "role": "Support", "color": "#e3b34a",
+      "id": "lantern", "portrait": "res://assets/portraits/lantern.png", "name": "Lantern Support", "short": "LS", "role": "Support", "color": "#e3b34a",
       "base": {"hp": 680, "atk": 30, "armor": 20, "range": 130, "attack_interval": 1.2, "speed": 61, "aggro": 170},
       "growth": {"hp": 72, "atk": 3, "armor": 2.5, "cdr": 0.02},
       "skills": [

@@ -581,6 +581,21 @@ func _run() -> void:
 	await _frames(3)
 	var lb: BattleScreen = ml.current
 	ck(lb.sim.deck_ids[0] == "legacy", "match after Tutorial runs on Standard (legacy)")
+	var art_ok := true
+	for cid in ["rift_burst", "brace", "false_crossing", "backrow_breaker", "mark_for_siege", "siege_strike"]:
+		art_ok = art_ok and UIKit.tex(String(lb.sim.data.cards[cid].get("art", ""))) != null
+	var por_ok := true
+	for hid in lb.sim.data.hero_order:
+		por_ok = por_ok and UIKit.tex(String(lb.sim.data.heroes[hid].get("portrait", ""))) != null
+	ck(art_ok and por_ok, "card art for the 6 main cards and 4 hero portraits load in the build")
+	await _frames(2)
+	var hov_uid := int(lb.sim.players[0].hand[0]["uid"])
+	lb._on_card_hovered(hov_uid, true)
+	lb._refresh_chain_controls()
+	ck(lb.card_preview.visible and String(lb.card_preview.def.get("name", "")) == String(lb.sim.data.cards[lb.sim.players[0].hand[0]["id"]]["name"]), "hovering a hand card shows the full card preview")
+	lb._on_card_hovered(hov_uid, false)
+	lb._refresh_chain_controls()
+	ck(not lb.card_preview.visible, "preview hides when the mouse leaves")
 	lb.sim.end_match(1, "base_destroyed")
 	await _frames(3)
 	lb.change_btn.emit_signal("pressed")

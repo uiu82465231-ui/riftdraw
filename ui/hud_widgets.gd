@@ -66,9 +66,15 @@ class HeroPanel extends Control:
 		draw_style_box(UIKit.box(UIKit.PANEL, border, 10, 3 if targetable else 1), Rect2(Vector2.ZERO, size))
 		# portrait
 		var pc := Vector2(34, 40)
-		draw_circle(pc, 26, UIKit.BLUE)
-		draw_circle(pc, 23, hc.darkened(0.2) if u.alive else Color(0.25, 0.25, 0.28))
-		UIKit.text_outlined(self, pc + Vector2(0, 6), String(d["short"]), 16, Color.WHITE)
+		draw_circle(pc, 27, UIKit.team_color(u.team))
+		var por := UIKit.tex(String(d.get("portrait", "")))
+		if por:
+			draw_texture_rect(por, Rect2(pc - Vector2(24, 24), Vector2(48, 48)), false, Color.WHITE if u.alive else Color(0.35, 0.35, 0.38))
+		else:
+			draw_circle(pc, 23, hc.darkened(0.2) if u.alive else Color(0.25, 0.25, 0.28))
+			UIKit.text_outlined(self, pc + Vector2(0, 6), String(d["short"]), 16, Color.WHITE)
+		if not u.alive:
+			UIKit.text_outlined(self, pc + Vector2(0, 6), String(d["short"]), 14, UIKit.HP_RED)
 		UIKit.draw_role_icon(self, pc + Vector2(-20, -22), String(d["role"]), 8.0, UIKit.BLUE)
 		var lv6 := u.level >= 6
 		draw_circle(pc + Vector2(20, 20), 11, UIKit.GOLD if lv6 else Color(0.15, 0.15, 0.2))

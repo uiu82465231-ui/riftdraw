@@ -36,7 +36,7 @@ func _run() -> void:
 				p.prefill = {"lineup": {"knight": "mid", "vesper": "top", "archer": "bot", "lantern": "jungle"}, "paths": {}, "deck": "legacy",
 					"ai_deck": "legacy", "personality": "counter", "max_chain_responses": 2, "pause_mode": false, "seed": 5, "seed_fixed": false}
 				node = p
-			"battle", "battle_chain", "result":
+			"battle", "battle_chain", "result", "battle_hover":
 				var sim := RDSim.new(RDData.load_default(), {"seed": 3, "decks": ["siege", "crossing"]})
 				sim.controllers[0] = RDAI.new(0, "trapper", sim.data, 5)
 				sim.controllers[1] = RDAI.new(1, "counter", sim.data, 6)
@@ -54,6 +54,10 @@ func _run() -> void:
 				b.paused = true
 				if n == "result":
 					sim.end_match(0, "base_destroyed")
+				if n == "battle_hover":
+					for k in 4:
+						await process_frame
+					b._hover_card_uid = int(sim.players[0].hand[min(2, sim.players[0].hand.size() - 1)]["uid"])
 				for k in 30:
 					await process_frame
 				await _shot(n)

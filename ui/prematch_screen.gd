@@ -261,8 +261,14 @@ func _hero_row(hid: String) -> Control:
 	var h := HBoxContainer.new()
 	h.add_theme_constant_override("separation", 6)
 	v.add_child(h)
+	var por := TextureRect.new()
+	por.texture = UIKit.tex(String(d.get("portrait", "")))
+	por.custom_minimum_size = Vector2(40, 40)
+	por.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
+	por.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
+	h.add_child(por)
 	var name := UIKit.label("%s  (%s)%s" % [d["name"], d["role"], "  - rec." if locked else ""], 19, Color(String(d["color"])).lightened(0.3))
-	name.custom_minimum_size = Vector2(318, 0)
+	name.custom_minimum_size = Vector2(272, 0)
 	name.clip_text = true
 	h.add_child(name)
 	var group := ButtonGroup.new()

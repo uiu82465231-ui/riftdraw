@@ -66,6 +66,103 @@ static func card_color(type: String) -> Color:
 	return MUTED
 
 
+static var _tex_cache: Dictionary = {}
+
+
+## Texture from a data path (card "art", hero "portrait"); null if the file is missing, so a new
+## image can be dropped in under the same name without code changes.
+static func tex(path: String) -> Texture2D:
+	if path == "":
+		return null
+	if not _tex_cache.has(path):
+		_tex_cache[path] = load(path) if ResourceLoader.exists(path) else null
+	return _tex_cache[path]
+
+
+## Card type badge: the SHAPE differs per type as well as the colour.
+## Hero Command = round + sword, Response = shield + ward, Removal = octagon + shatter, Trap = diamond + eye.
+static func draw_type_badge(ci: CanvasItem, c: Vector2, type: String, r: float) -> void:
+	var col := card_color(type)
+	var dark := Color(0.06, 0.06, 0.08)
+	match type:
+		"hero_command":
+			ci.draw_circle(c, r, col)
+			ci.draw_arc(c, r, 0, TAU, 24, dark, 1.5)
+			ci.draw_line(c + Vector2(-r * 0.5, r * 0.5), c + Vector2(r * 0.55, -r * 0.55), dark, maxf(2.0, r * 0.22))
+			ci.draw_line(c + Vector2(-r * 0.45, -r * 0.05), c + Vector2(-r * 0.05, r * 0.45), dark, maxf(2.0, r * 0.2))
+		"response":
+			var pts := PackedVector2Array([c + Vector2(-r, -r * 0.85), c + Vector2(r, -r * 0.85), c + Vector2(r * 0.9, r * 0.2),
+				c + Vector2(0, r), c + Vector2(-r * 0.9, r * 0.2)])
+			ci.draw_colored_polygon(pts, col)
+			ci.draw_arc(c + Vector2(0, -r * 0.05), r * 0.42, PI * 0.15, PI * 0.85, 10, dark, maxf(2.0, r * 0.18))
+		"removal":
+			var oct := PackedVector2Array()
+			for k in 8:
+				var a := PI / 8.0 + k * TAU / 8.0
+				oct.append(c + Vector2(cos(a), sin(a)) * r)
+			ci.draw_colored_polygon(oct, col)
+			ci.draw_line(c + Vector2(-r * 0.5, -r * 0.5), c + Vector2(r * 0.5, r * 0.5), dark, maxf(2.0, r * 0.22))
+			ci.draw_line(c + Vector2(r * 0.5, -r * 0.5), c + Vector2(-r * 0.5, r * 0.5), dark, maxf(2.0, r * 0.22))
+		"trap":
+			ci.draw_colored_polygon(PackedVector2Array([c + Vector2(0, -r * 1.1), c + Vector2(r * 1.1, 0), c + Vector2(0, r * 1.1), c + Vector2(-r * 1.1, 0)]), col)
+			ci.draw_arc(c, r * 0.42, 0, TAU, 16, dark, maxf(2.0, r * 0.16))
+			ci.draw_circle(c, r * 0.16, dark)
+		_:
+			ci.draw_circle(c, r, col)
+
+
+static func card_tagline(def: Dictionary) -> String:
+	return String(def.get("tagline", card_type_label(String(def.get("type", "")))))
+
+
+## Shared card frame (hand card + preview): coloured border, art window, name bar, type badge + label,
+## tagline. `big` = preview layout.
+static func draw_card_frame(ci: CanvasItem, r: Rect2, def: Dictionary, playable: bool, selected: bool, glow: Color, big: bool = false) -> void:
+	var type := String(def.get("type", ""))
+	var tc := card_color(type)
+	var border := tc if playable else tc.darkened(0.55)
+	if selected:
+		border = Color(1, 1, 0.6)
+	if glow.a > 0.0:
+		border = glow
+	var bw := 3 if (playable or selected) else 2
+	ci.draw_style_box(box(Color(0.10, 0.10, 0.13) if playable else Color(0.08, 0.08, 0.10), border, 10, bw + (1 if big else 0)), r)
+	var pad := 6.0 if not big else 10.0
+	var name_h := 24.0 if not big else 40.0
+	var art := Rect2(r.position + Vector2(pad, name_h + 4.0), Vector2(r.size.x - pad * 2.0, 74.0 if not big else 170.0))
+	var t := tex(String(def.get("art", "")))
+	if t:
+		# centre-crop the illustration to the art window
+		var ts := t.get_size()
+		var want := art.size.x / art.size.y
+		var src := Rect2(Vector2.ZERO, ts)
+		if ts.x / ts.y > want:
+			src.size.x = ts.y * want
+			src.position.x = (ts.x - src.size.x) * 0.5
+		else:
+			src.size.y = ts.x / want
+			src.position.y = (ts.y - src.size.y) * 0.5
+		ci.draw_texture_rect_region(t, art, src, Color.WHITE if playable else Color(0.55, 0.55, 0.6))
+	else:
+		ci.draw_rect(art, tc.darkened(0.6))
+	ci.draw_rect(art, tc.darkened(0.2), false, 1.5)
+	# name bar
+	var name_col := TEXT if playable else MUTED
+	var nm := String(def.get("name", ""))
+	var nw := r.size.x - pad * 2.0 - (16.0 if not big else 0.0)
+	var fs := 15 if not big else 26
+	while fs > 10 and font().get_string_size(nm, HORIZONTAL_ALIGNMENT_LEFT, -1, fs).x > nw:
+		fs -= 1
+	text(ci, r.position + Vector2(pad + 2.0, name_h - 6.0 + (2.0 if big else 0.0)), nm, fs, name_col, HORIZONTAL_ALIGNMENT_LEFT, nw)
+	# type badge sits on the art's bottom-left corner + label strip
+	var strip_y := art.end.y + 3.0
+	var br := 10.0 if not big else 15.0
+	draw_type_badge(ci, Vector2(r.position.x + pad + br + 1.0, strip_y + br - 2.0), type, br)
+	text(ci, Vector2(r.position.x + pad + br * 2.0 + 7.0, strip_y + br + 3.0), card_type_label(type), 12 if not big else 18, tc.lightened(0.15) if playable else tc.darkened(0.3))
+	if not big:
+		text(ci, Vector2(r.position.x + pad, strip_y + br * 2.0 + 18.0), card_tagline(def), 13, name_col, HORIZONTAL_ALIGNMENT_LEFT, r.size.x - pad * 2.0)
+
+
 static func card_type_label(type: String) -> String:
 	match type:
 		"hero_command":

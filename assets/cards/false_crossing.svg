@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="480" height="300" viewBox="0 0 480 300">
+  <defs>
+    <linearGradient id="sky" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#0d1a14"/>
+      <stop offset="1" stop-color="#16261c"/>
+    </linearGradient>
+    <linearGradient id="river" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#0f6c78"/>
+      <stop offset="0.5" stop-color="#27c8cf"/>
+      <stop offset="1" stop-color="#0f6c78"/>
+    </linearGradient>
+    <radialGradient id="rune" cx="50%" cy="50%" r="50%">
+      <stop offset="0" stop-color="#c8ffb0"/>
+      <stop offset="0.5" stop-color="#4fe07a" stop-opacity="0.7"/>
+      <stop offset="1" stop-color="#1f8f45" stop-opacity="0"/>
+    </radialGradient>
+  </defs>
+  <rect width="480" height="300" fill="url(#sky)"/>
+  <!-- river band -->
+  <path d="M150 0 L330 0 L360 300 L120 300 Z" fill="url(#river)"/>
+  <g stroke="#bff8ff" stroke-opacity="0.5" stroke-width="3" fill="none">
+    <path d="M190 40 q20 10 40 0"/><path d="M250 90 q20 10 40 0"/><path d="M170 250 q20 10 40 0"/><path d="M270 230 q20 10 40 0"/>
+  </g>
+  <!-- bridge planks -->
+  <g fill="#6b4524" stroke="#2c1b0e" stroke-width="3">
+    <rect x="40" y="118" width="400" height="20"/>
+    <rect x="40" y="142" width="400" height="20"/>
+    <rect x="40" y="166" width="400" height="20"/>
+  </g>
+  <g stroke="#2c1b0e" stroke-width="4">
+    <line x1="120" y1="118" x2="120" y2="186"/><line x1="200" y1="118" x2="200" y2="186"/>
+    <line x1="280" y1="118" x2="280" y2="186"/><line x1="360" y1="118" x2="360" y2="186"/>
+  </g>
+  <rect x="36" y="106" width="408" height="10" fill="#4a2f17"/>
+  <rect x="36" y="188" width="408" height="10" fill="#4a2f17"/>
+  <!-- hidden snare glowing through the planks -->
+  <circle cx="240" cy="152" r="74" fill="url(#rune)"/>
+  <circle cx="240" cy="152" r="44" fill="none" stroke="#b8ff9a" stroke-width="4"/>
+  <path d="M240 112 L270 152 L240 192 L210 152 Z" fill="none" stroke="#e6ffd6" stroke-width="4"/>
+  <!-- grasping roots -->
+  <g stroke="#3fb25f" stroke-width="7" stroke-linecap="round" fill="none">
+    <path d="M196 196 q-20 30 -6 62"/>
+    <path d="M232 198 q6 40 -12 76"/>
+    <path d="M268 196 q24 30 12 70"/>
+    <path d="M206 108 q-14 -34 8 -70"/>
+    <path d="M276 108 q20 -30 2 -66"/>
+  </g>
+</svg>
