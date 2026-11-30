@@ -1,27 +1,178 @@
 {
-  "_doc": "Mirror-symmetric map (x -> 1600 - x). Lane polylines run from the Blue base to the Red base. Five river crossings map 1:1 to the five Backrow slots.",
-  "world": {"width": 1600, "height": 1000},
-  "river_x": 800,
-  "bases": {"blue": [110, 500], "red": [1490, 500]},
-  "lanes": {
-    "top": [[110, 500], [260, 110], [1340, 110], [1490, 500]],
-    "mid": [[110, 500], [1490, 500]],
-    "bot": [[110, 500], [260, 890], [1340, 890], [1490, 500]]
+  "_doc": "Classic diagonal layout, point-symmetric about the centre ((x,y) -> (1600-x, 1000-y)). Blue base bottom-left, Red base top-right. Top lane = left edge + top edge, Mid = diagonal, Bot = bottom edge + right edge. River runs top-left -> bottom-right through the 3 lane midpoints. Five crossings map 1:1 to the five Backrow slots. Boss pit sits on the B-R perpendicular bisector (equidistant from both bases) inside the North Ford zone.",
+  "world": {
+    "width": 1600,
+    "height": 1000
   },
-  "tower_progress_frac": 0.30,
+  "river": [
+    [
+      319,
+      0
+    ],
+    [
+      1281,
+      1000
+    ]
+  ],
+  "bases": {
+    "blue": [
+      190,
+      830
+    ],
+    "red": [
+      1410,
+      170
+    ]
+  },
+  "lanes": {
+    "top": [
+      [
+        190,
+        830
+      ],
+      [
+        120,
+        700
+      ],
+      [
+        120,
+        220
+      ],
+      [
+        220,
+        120
+      ],
+      [
+        1260,
+        120
+      ],
+      [
+        1410,
+        170
+      ]
+    ],
+    "mid": [
+      [
+        190,
+        830
+      ],
+      [
+        1410,
+        170
+      ]
+    ],
+    "bot": [
+      [
+        190,
+        830
+      ],
+      [
+        340,
+        880
+      ],
+      [
+        1380,
+        880
+      ],
+      [
+        1480,
+        780
+      ],
+      [
+        1480,
+        300
+      ],
+      [
+        1410,
+        170
+      ]
+    ]
+  },
+  "tower_progress_frac": 0.3,
   "bridges": [
-    {"id": "top_bridge", "name": "Top Bridge", "pos": [800, 110], "lane": "top"},
-    {"id": "north_ford", "name": "North Ford", "pos": [800, 305], "lane": ""},
-    {"id": "mid_bridge", "name": "Mid Bridge", "pos": [800, 500], "lane": "mid"},
-    {"id": "south_ford", "name": "South Ford", "pos": [800, 695], "lane": ""},
-    {"id": "bot_bridge", "name": "Bot Bridge", "pos": [800, 890], "lane": "bot"}
+    {
+      "id": "top_bridge",
+      "name": "Top Bridge",
+      "pos": [
+        435,
+        120
+      ],
+      "lane": "top"
+    },
+    {
+      "id": "north_ford",
+      "name": "North Ford",
+      "pos": [
+        666,
+        361
+      ],
+      "lane": ""
+    },
+    {
+      "id": "mid_bridge",
+      "name": "Mid Bridge",
+      "pos": [
+        800,
+        500
+      ],
+      "lane": "mid"
+    },
+    {
+      "id": "south_ford",
+      "name": "South Ford",
+      "pos": [
+        934,
+        639
+      ],
+      "lane": ""
+    },
+    {
+      "id": "bot_bridge",
+      "name": "Bot Bridge",
+      "pos": [
+        1165,
+        880
+      ],
+      "lane": "bot"
+    }
   ],
   "bridge_radius": 75,
   "jungle_camps": [
-    {"id": "blue_north", "side": 0, "pos": [470, 305]},
-    {"id": "blue_south", "side": 0, "pos": [470, 695]},
-    {"id": "red_north", "side": 1, "pos": [1130, 305]},
-    {"id": "red_south", "side": 1, "pos": [1130, 695]}
+    {
+      "id": "blue_north",
+      "side": 0,
+      "pos": [
+        330,
+        480
+      ]
+    },
+    {
+      "id": "blue_south",
+      "side": 0,
+      "pos": [
+        720,
+        770
+      ]
+    },
+    {
+      "id": "red_north",
+      "side": 1,
+      "pos": [
+        1270,
+        520
+      ]
+    },
+    {
+      "id": "red_south",
+      "side": 1,
+      "pos": [
+        880,
+        230
+      ]
+    }
   ],
-  "boss_pos": [800, 305]
+  "boss_pos": [
+    705,
+    324
+  ]
 }

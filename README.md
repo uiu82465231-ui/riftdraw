@@ -65,7 +65,10 @@ test re-feeds the log into a fresh sim and gets an identical state hash (groundw
   (need that hero alive, 8s per-hero cooldown, eligible for Dead Hero Relief). Responses, traps and Breaker are generic.
 - **Chain priority** strictly alternates; a pass resolves the chain. Cap 2 → opener gets the last word, cap 3 → defender does.
 - **Response / Removal** cards may open or respond; Hero Commands only open; traps are Set only outside a chain.
-- **5 crossings ↔ 5 Backrow slots:** Top/Mid/Bot bridges + North Ford (boss pit) + South Ford.
+- **Map (classic diagonal):** Blue base bottom-left, Red base top-right; Top = left + top edge, Mid = diagonal,
+  Bot = bottom + right edge; river top-left -> bottom-right. Point-symmetric about the centre, so each team's
+  Top lane mirrors the other's Bot lane (unit-tested). Lane bridges sit at lane midpoints (equal travel).
+- **5 crossings ↔ 5 Backrow slots:** Top/Mid/Bot bridges + North Ford (boss pit, equidistant from both bases) + South Ford.
 - **Traps are zone-based at resolution:** False Crossing roots an enemy hero still in the zone; Phase Step can escape it,
   Anchor Sigil stops that. Natural triggers need the trap set ≥ 2s (`trap_natural_trigger_delay`).
 - **Counter-activation** vs Backrow Breaker is automatic when all 3 conditions hold.
@@ -81,11 +84,15 @@ When a match ends the result screen shows the win reason, match stats, the Fair 
 then both hands and Backrows face-up plus the ground-truth history of every hidden card.
 A unit test asserts that log entries about face-down pins never name the hidden card.
 
-## Balance snapshot (AI vs AI, paired seeds 3000-3005, Boss Buff 40s / +15%)
+## Balance snapshot (diagonal map, Boss Buff 40s / +15%, tuned Breaker AI)
+
+Paired seeds 3000-3005 per cap:
 
 | Chain cap | Avg time | Base / Deck Out | First-boss win (<=70%) | Slow % | Traps destroyed (15-40%) |
 |---|---|---|---|---|---|
-| 1+2 | 09:46 | 3 / 3 | 3/5 = 60% | 5.9% | 3/25 = 12% (below target) |
-| 1+3 | 10:09 | 2 / 4 | 3/6 = 50% | 6.1% | 3/27 = 11% (below target) |
+| 1+2 | 09:31 | 5 / 1 | 3/6 = 50% | 6.4% | 6/25 = 24% |
+| 1+3 | 09:42 | 4 / 2 | 3/6 = 50% | 6.3% | 5/23 = 22% |
+
+Fresh seeds 4100-4105 (cap 1+2): avg 11:01, 2 / 4, first-boss 50%, slow 5.0%, traps destroyed 30%.
 
 The deck clock hard-caps a match at ~15:45 (20 Round Draws empty a 20-card deck).

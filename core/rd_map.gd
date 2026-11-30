@@ -6,7 +6,8 @@ extends RefCounted
 
 var width := 1600.0
 var height := 1000.0
-var river_x := 800.0
+var river_a := Vector2(800, 0)    # river is the segment river_a -> river_b (any orientation)
+var river_b := Vector2(800, 1000)
 var base_pos: Array = [Vector2.ZERO, Vector2.ZERO]
 var lane_names: Array = ["top", "mid", "bot"]
 var lane_pts: Dictionary = {}
@@ -28,7 +29,13 @@ static func v2(a) -> Vector2:
 func _init(m: Dictionary) -> void:
 	width = float(m["world"]["width"])
 	height = float(m["world"]["height"])
-	river_x = float(m.get("river_x", width * 0.5))
+	if m.has("river"):
+		river_a = v2(m["river"][0])
+		river_b = v2(m["river"][1])
+	else:
+		var rx := float(m.get("river_x", width * 0.5))
+		river_a = Vector2(rx, 0)
+		river_b = Vector2(rx, height)
 	base_pos = [v2(m["bases"]["blue"]), v2(m["bases"]["red"])]
 	tower_frac = float(m.get("tower_progress_frac", 0.3))
 	bridge_radius = float(m.get("bridge_radius", 75))
@@ -112,13 +119,24 @@ func progress_of(lane: String, team: int, pos: Vector2) -> float:
 	return s if team == 0 else length(lane) - s
 
 
+func _river_cross(pos: Vector2) -> float:
+	var d := (river_b - river_a).normalized()
+	var o := pos - river_a
+	return d.x * o.y - d.y * o.x
+
+
+## Signed distance helper: 0 = Blue's side of the river (the side holding the Blue base), 1 = Red's.
 func side_of(pos: Vector2) -> int:
-	return 0 if pos.x < river_x else 1
+	return 0 if signf(_river_cross(pos)) == signf(_river_cross(base_pos[0])) else 1
+
+
+func river_distance(pos: Vector2) -> float:
+	return absf(_river_cross(pos))
 
 
 ## Next waypoint for free movement: units must cross the river at a bridge/ford.
 func next_waypoint(from: Vector2, to: Vector2) -> Vector2:
-	if absf(from.x - river_x) < 30.0 or absf(to.x - river_x) < 30.0 or side_of(from) == side_of(to):
+	if river_distance(from) < 30.0 or river_distance(to) < 30.0 or side_of(from) == side_of(to):
 		return to
 	var best: Vector2 = to
 	var best_d := INF

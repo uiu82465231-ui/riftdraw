@@ -2,6 +2,31 @@ extends RDTestBase
 ## Lv5 vs Lv6 skills, Jungle 2x Gold / 1.5x EXP, respawn fallback to Inner Base, base protection, boss buff, auto-buy.
 
 
+func test_diagonal_map_is_point_symmetric_and_fair() -> void:
+	var sim := make_sim()
+	var m := sim.map
+	var c := Vector2(m.width, m.height)
+	check(m.base_pos[0].x < m.width * 0.25 and m.base_pos[0].y > m.height * 0.75, "Blue base bottom-left")
+	check(m.base_pos[1].x > m.width * 0.75 and m.base_pos[1].y < m.height * 0.25, "Red base top-right")
+	near(m.length("top"), m.length("bot"), 0.5, "top and bot lanes equal length")
+	for ln in ["top", "mid", "bot"]:
+		var mirror := "bot" if ln == "top" else ("top" if ln == "bot" else "mid")
+		var bt := sim.combat.tower(0, ln).pos
+		var rt := sim.combat.tower(1, mirror).pos
+		check((c - bt).distance_to(rt) < 1.5, "%s Blue tower rotates onto Red %s tower" % [ln, mirror])
+		var bi := m.bridge_lane_index(ln)
+		check(m.lane_pos(ln, 0, m.length(ln) * 0.5).distance_to(m.bridges[bi]["pos"]) < 2.0, "%s bridge at lane midpoint (equal travel)" % ln)
+		check(m.river_distance(m.bridges[bi]["pos"]) < 2.0, "%s bridge sits on the river" % ln)
+	check((c - m.bridges[1]["pos"]).distance_to(m.bridges[3]["pos"]) < 1.5, "North/South fords symmetric")
+	near(m.boss_pos.distance_to(m.base_pos[0]), m.boss_pos.distance_to(m.base_pos[1]), 2.0, "boss pit equidistant from both bases")
+	check(m.boss_pos.distance_to(m.bridges[1]["pos"]) <= m.bridge_radius, "boss pit inside the North Ford zone")
+	check(m.river_a.y <= 0.5 and m.river_a.x < m.width * 0.5 and m.river_b.x > m.width * 0.5, "river runs top-left -> bottom-right")
+	for camp in m.camps:
+		eq(m.side_of(camp["pos"]), int(camp["side"]), "camp %s on its own side of the river" % camp["id"])
+	eq(m.side_of(m.base_pos[0]), 0, "Blue base on side 0")
+	eq(m.side_of(m.base_pos[1]), 1, "Red base on side 1")
+
+
 func test_level5_one_skill_level6_two() -> void:
 	var sim := make_sim()
 	for hid in sim.data.hero_order:

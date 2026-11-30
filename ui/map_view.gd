@@ -89,9 +89,21 @@ func pick_bridge(world: Vector2) -> int:
 	return best
 
 
+## Unit normal of the river pointing toward `team`'s side.
+func river_normal(team: int) -> Vector2:
+	var d := (sim.map.river_b - sim.map.river_a).normalized()
+	var n := Vector2(-d.y, d.x)
+	var probe: Vector2 = sim.map.bridges[2]["pos"] + n * 40.0
+	if sim.map.side_of(probe) != team:
+		n = -n
+	return n
+
+
+## Each side's pin sits on its own bank, beside the crossing it is linked to.
 func pin_pos(team: int, bridge: int) -> Vector2:
 	var b: Vector2 = sim.map.bridges[bridge]["pos"]
-	return b + Vector2(-46.0 if team == 0 else 46.0, -34.0)
+	var d := (sim.map.river_b - sim.map.river_a).normalized()
+	return b + river_normal(team) * 62.0 - d * 30.0
 
 
 func pick_pin(world: Vector2, team: int) -> int:
@@ -121,11 +133,15 @@ func _draw() -> void:
 	for t in _trees:
 		var p: Vector2 = t[0]
 		draw_circle(w2s(p), float(t[1]) * sc, Color(0.08, 0.22 + 0.06 * float(t[2]), 0.12))
-	# river (wavy band)
+	# river (wavy band along river_a -> river_b, diagonal top-left -> bottom-right)
 	var river := PackedVector2Array()
-	for i in 41:
-		var y := map.height * i / 40.0
-		river.append(w2s(Vector2(map.river_x + sin(y * 0.012) * 26.0, y)))
+	var rdir := (map.river_b - map.river_a)
+	var rlen := rdir.length()
+	var rn := Vector2(-rdir.y, rdir.x) / rlen
+	for i in 49:
+		var t := i / 48.0
+		var wave := sin(t * rlen * 0.012) * 22.0 * sin(t * PI)
+		river.append(w2s(map.river_a + rdir * t + rn * wave))
 	draw_polyline(river, Color(0.12, 0.42, 0.50), 74.0 * sc, true)
 	draw_polyline(river, Color(0.20, 0.62, 0.68, 0.55), 40.0 * sc, true)
 	# lanes
@@ -145,15 +161,19 @@ func _draw() -> void:
 		var b: Dictionary = map.bridges[i]
 		var bp := w2s(b["pos"])
 		var is_lane: bool = b["lane"] != ""
-		var bw := (100.0 if is_lane else 70.0) * sc
-		var bh := (62.0 if is_lane else 40.0) * sc
-		draw_rect(Rect2(bp - Vector2(bw, bh) * 0.5, Vector2(bw, bh)), Color(0.45, 0.33, 0.20) if is_lane else Color(0.42, 0.40, 0.36))
+		var bw := (104.0 if is_lane else 74.0) * sc   # span across the river
+		var bh := (60.0 if is_lane else 40.0) * sc    # width along the river
+		# bridges span the river: rotate the deck to the river normal
+		draw_set_transform(bp, rn.angle(), Vector2.ONE)
+		draw_rect(Rect2(-Vector2(bw, bh) * 0.5, Vector2(bw, bh)), Color(0.45, 0.33, 0.20) if is_lane else Color(0.42, 0.40, 0.36))
+		draw_rect(Rect2(-Vector2(bw, bh) * 0.5, Vector2(bw, bh)), Color(0.25, 0.18, 0.10), false, 1.5)
 		for k in 5:
-			var x := bp.x - bw * 0.5 + bw * (k + 0.5) / 5.0
-			draw_line(Vector2(x, bp.y - bh * 0.5), Vector2(x, bp.y + bh * 0.5), Color(0.30, 0.22, 0.13), 1.0)
+			var x := -bw * 0.5 + bw * (k + 0.5) / 5.0
+			draw_line(Vector2(x, -bh * 0.5), Vector2(x, bh * 0.5), Color(0.30, 0.22, 0.13), 1.0)
+		draw_set_transform(Vector2.ZERO, 0.0, Vector2.ONE)
 		if show_zones:
 			draw_arc(bp, map.bridge_radius * sc, 0, TAU, 40, Color(1, 1, 1, 0.12), 1.0)
-		UIKit.text_outlined(self, bp + Vector2(0, bh * 0.5 + 14 * sc + 4), String(b["name"]), 12, Color(0.9, 0.85, 0.7, 0.85))
+		UIKit.text_outlined(self, bp + Vector2(0, 40.0 * sc + 12), String(b["name"]), 12, Color(0.9, 0.85, 0.7, 0.85))
 		if target_mode == "bridge":
 			var free: bool = i in sim.cards.free_bridges(my_team)
 			var pulse := 0.5 + 0.5 * sin(_time * 6.0)

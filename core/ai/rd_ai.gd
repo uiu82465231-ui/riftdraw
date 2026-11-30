@@ -8,9 +8,9 @@ const PERSONALITIES := {
 	"rusher": {"label": "Rusher", "aggro": 1.4, "trap": 0.5, "hold": 0.0, "push": 2.0, "test": 0.7, "rotate": 0.6,
 		"breaker": 0.9, "boss": 1.25, "threshold": 0.42, "response": 0.9},
 	"trapper": {"label": "Trapper", "aggro": 1.0, "trap": 1.8, "hold": 0.2, "push": 1.0, "test": 1.0, "rotate": 0.8,
-		"breaker": 1.0, "boss": 1.0, "threshold": 0.45, "response": 1.0},
+		"breaker": 1.3, "boss": 1.0, "threshold": 0.45, "response": 1.0},
 	"counter": {"label": "Counter", "aggro": 0.9, "trap": 0.9, "hold": 0.6, "push": 0.8, "test": 1.3, "rotate": 1.0,
-		"breaker": 1.3, "boss": 0.9, "threshold": 0.47, "response": 1.35},
+		"breaker": 1.5, "boss": 0.9, "threshold": 0.47, "response": 1.35},
 }
 
 var team: int
@@ -398,10 +398,14 @@ func _think_cards(v: Dictionary, out: Array) -> void:
 					if kind != "false_crossing" and _pin_armed(v, b):
 						bait = 1.0 if kind == "snare_decoy" else float(odds["snare_decoy"])
 					var rel := _bridge_relevance(v, int(b["bridge"]))
-					var u := ((0.25 + 0.45 * rel) * threat - 0.25 * bait) * float(w["breaker"])
+					var traffic := _bridge_traffic(v, int(b["bridge"]))
+					var armed := _pin_armed(v, b)
+					var approaching := _ally_approaching(v, int(b["bridge"]))
+					var base := 0.28 + 0.30 * rel + 0.18 * traffic + (0.15 if armed else 0.0) + (0.22 if approaching else 0.0)
+					var u := (base * clampf(threat / 0.75, 0.0, 1.3) - 0.12 * bait) * float(w["breaker"])
 					var ident: String = ("revealed " + data.card_name(kind)) if kind != "" else "face-down, deck-list odds FC %d%% / Snare %d%%" % [int(float(odds["false_crossing"]) * 100.0), int(float(odds["snare_decoy"]) * 100.0)]
 					cands.append({"u": u, "cmd": {"type": "play_card", "uid": uid, "target": {"slot": int(b["slot"])}},
-						"kind": "Backrow Breaker", "why": "slot %d @ %s, %s, %s, relevance %.1f, bait risk %.2f" % [int(b["slot"]) + 1, bridge_name(int(b["bridge"])), ident, "armed" if _pin_armed(v, b) else "not armed yet", rel, bait]})
+						"kind": "Backrow Breaker", "cost_mult": 0.5, "why": "slot %d @ %s, %s, %s, relevance %.1f, traffic %.2f, ally approaching %s, bait risk %.2f" % [int(b["slot"]) + 1, bridge_name(int(b["bridge"])), ident, "armed" if armed else "not armed yet", rel, traffic, "yes" if approaching else "no", bait]})
 			"phase_step":
 				for h in my_heroes:
 					if h["alive"] and _frac(h) < 0.25 and _danger_near(h["pos"], 220.0):
@@ -417,7 +421,7 @@ func _think_cards(v: Dictionary, out: Array) -> void:
 	var cost := draw_cost(v)
 	if cost > 0.0:
 		for c in cands:
-			c["u"] = float(c["u"]) - cost
+			c["u"] = float(c["u"]) - cost * float(c.get("cost_mult", 1.0))
 	var pick := _pick(cands, float(w["threshold"]))
 	if not pick.is_empty():
 		out.append(pick["cmd"])
@@ -482,12 +486,35 @@ func _bridge_value(v: Dictionary, b: int, t: float) -> float:
 		return 0.3 + 0.15 * n
 	var u := 0.22
 	var boss: Dictionary = v["boss"]
-	if (br["pos"] as Vector2).distance_to(boss["pos"]) < 20.0 and (boss["alive"] or float(boss["next_spawn"]) - t < 40.0):
+	if (br["pos"] as Vector2).distance_to(boss["pos"]) < float(v["bridge_radius"]) + 20.0 and (boss["alive"] or float(boss["next_spawn"]) - t < 40.0):
 		u = 0.6
 	for e in en_heroes:
 		if e["alive"] and e["assignment"] == "jungle":
 			u += 0.1
 	return u
+
+
+## Public "traffic" at a crossing: heroes (both sides) assigned through it or standing near it, 0..1.
+func _bridge_traffic(v: Dictionary, b: int) -> float:
+	var br: Dictionary = v["bridges"][b]
+	var bpos: Vector2 = br["pos"]
+	var is_boss_ford: bool = bpos.distance_to(v["boss"]["pos"]) < float(v["bridge_radius"]) + 20.0
+	var n := 0.0
+	for h in my_heroes + en_heroes:
+		if not h["alive"]:
+			continue
+		if (br["lane"] != "" and h["assignment"] == br["lane"]) or (is_boss_ford and h["assignment"] == "boss") 				or (br["lane"] == "" and h["assignment"] == "jungle") or (h["pos"] as Vector2).distance_to(bpos) < 300.0:
+			n += 1.0
+	return clampf(n / 4.0, 0.0, 1.0)
+
+
+## Is one of my heroes closing in on this crossing (public positions only)?
+func _ally_approaching(v: Dictionary, b: int) -> bool:
+	var bpos: Vector2 = v["bridges"][b]["pos"]
+	for h in my_heroes:
+		if h["alive"] and (h["pos"] as Vector2).distance_to(bpos) < 350.0:
+			return true
+	return false
 
 
 func _bridge_relevance(v: Dictionary, b: int) -> float:
@@ -497,7 +524,7 @@ func _bridge_relevance(v: Dictionary, b: int) -> float:
 	for h in my_heroes:
 		if not h["alive"]:
 			continue
-		if (br["lane"] != "" and h["assignment"] == br["lane"]) or (h["assignment"] == "boss" and bpos.distance_to(v["boss"]["pos"]) < 20.0):
+		if (br["lane"] != "" and h["assignment"] == br["lane"]) or (h["assignment"] == "boss" and bpos.distance_to(v["boss"]["pos"]) < float(v["bridge_radius"]) + 20.0):
 			rel = maxf(rel, 0.5)
 			if (h["pos"] as Vector2).distance_to(bpos) < 350.0:
 				rel = 1.0
@@ -539,7 +566,7 @@ func _think_bridges(v: Dictionary, out: Array) -> bool:
 				float(w["push"]) * (1.2 - threat * 0.6),
 				float(w["test"]) * (0.4 + threat) if can_test else 0.0,
 				float(w["rotate"]) * (0.3 + threat * 0.5),
-				float(w["breaker"]) * (0.3 + threat) if brk >= 0 and _play_is_safe(v) else 0.0,
+				float(w["breaker"]) * (0.7 + threat) * (1.35 if _pin_armed(v, b) else 1.0) if brk >= 0 and _play_is_safe(v) else 0.0,
 			]
 			var choice: String = opts[maxi(0, rng.weighted_pick(weights))]
 			last_decision_note = "%s near %s pin: %s (threat %.2f)" % [h["def_id"], v["bridges"][bi]["name"], choice, threat]
