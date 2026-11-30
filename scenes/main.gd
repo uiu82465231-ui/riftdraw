@@ -54,3 +54,7 @@ func _start(settings: Dictionary) -> void:
 	b.back_to_menu.connect(_show_prematch)
 	_swap(b)
 	b.start(sim, bool(settings["autopilot"]))
+	var args := OS.get_cmdline_user_args()
+	var sp := args.find("--speed")   # dev helper: -- --speed 16
+	if sp >= 0 and sp + 1 < args.size():
+		b.speed = float(args[sp + 1])

@@ -106,9 +106,14 @@ func test_boss_buff_and_first_boss_telemetry() -> void:
 	var tw := sim.combat.tower(0, "mid")
 	var hp0 := tw.hp
 	sim.combat.apply_damage(tw, 100.0, 1, ar.uid, 0.0, true)
-	near(hp0 - tw.hp, 125.0, 0.01, "+25% damage")
-	sim.debug_advance(61.0)
-	check(not sim.combat.has_boss_buff(1), "buff lasts 60s")
+	var bf: Dictionary = sim.data.waves["boss"]["buff"]
+	near(hp0 - tw.hp, 100.0 * float(bf["attack_damage_mult"]), 0.01, "hero damage bonus from data")
+	near(float(bf["attack_damage_mult"]), 1.15, 0.0001, "tuned: +15% attack damage")
+	near(float(bf["duration"]), 40.0, 0.0001, "tuned: 40s duration")
+	sim.debug_advance(float(bf["duration"]) - 1.0)
+	check(sim.combat.has_boss_buff(1), "buff still active just before it expires")
+	sim.debug_advance(1.5)
+	check(not sim.combat.has_boss_buff(1), "buff expires after its duration")
 
 
 func test_comeback_bounty() -> void:

@@ -40,6 +40,7 @@ var controller_interval: int = 2
 var command_log: Array = []
 var events: Array = []
 var log_lines: Array = []
+var reveal_log: Array = []           # ground truth of hidden cards, shown only in the post-match reveal
 
 var round_num: int = 1
 var round_elapsed: float = 0.0
@@ -257,6 +258,13 @@ func log_msg(text: String) -> void:
 	log_lines.append("[%s] %s" % [fmt_time(game_time), text])
 	if log_lines.size() > 80:
 		log_lines = log_lines.slice(log_lines.size() - 60)
+
+
+## Ground-truth note about hidden information (never part of RDView; UI shows it only after the match).
+func reveal(text: String) -> void:
+	reveal_log.append("[%s] %s" % [fmt_time(game_time), text])
+	if reveal_log.size() > 120:
+		reveal_log = reveal_log.slice(reveal_log.size() - 100)
 
 
 static func fmt_time(t: float) -> String:

@@ -71,10 +71,21 @@ test re-feeds the log into a fresh sim and gets an identical state hash (groundw
 - **Counter-activation** vs Backrow Breaker is automatic when all 3 conditions hold.
 - **Anti-tell** counts face-down Backrow cards only (activated traps are public).
 - **Inner Base** is invulnerable until at least one of its Outer Towers falls.
-- **Boss buff:** heroes +25% damage; creeps +25% vs structures; +15% CDR.
+- **Boss buff (40s):** heroes +15% damage; creeps +15% vs structures; +15% CDR (`data/waves.json` → `boss.buff`).
 - **Simultaneous Deck Out:** higher total structure HP wins; exact tie = draw.
 
-## Balance snapshot (AI vs AI, 6 matches, cap 2)
+## Post-Match Reveal
 
-Average 10:04 (8:42–11:15), endings split between Base Destruction and Deck Out, Tactical Slow ≈ 5.5% of match time,
-first-boss team won 5/6 (boss buff may be too strong — watch this metric in the Debug panel).
+When a match ends the result screen shows the win reason, match stats, the Fair AI's knowledge log
+(for each key trap / Breaker / bridge / chain decision: the public facts and odds it used, and what it chose),
+then both hands and Backrows face-up plus the ground-truth history of every hidden card.
+A unit test asserts that log entries about face-down pins never name the hidden card.
+
+## Balance snapshot (AI vs AI, paired seeds 3000-3005, Boss Buff 40s / +15%)
+
+| Chain cap | Avg time | Base / Deck Out | First-boss win (<=70%) | Slow % | Traps destroyed (15-40%) |
+|---|---|---|---|---|---|
+| 1+2 | 09:46 | 3 / 3 | 3/5 = 60% | 5.9% | 3/25 = 12% (below target) |
+| 1+3 | 10:09 | 2 / 4 | 3/6 = 50% | 6.1% | 3/27 = 11% (below target) |
+
+The deck clock hard-caps a match at ~15:45 (20 Round Draws empty a 20-card deck).

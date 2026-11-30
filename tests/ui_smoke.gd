@@ -144,6 +144,8 @@ func _run() -> void:
 	ck(sim2.phase == "over", "autopilot match finished through the HUD (%s, %s)" % [RDSim.fmt_time(sim2.game_time), sim2.end_reason])
 	await _frames(3)
 	ck(b2.result_panel.visible, "result screen shown")
+	ck(b2.result_label.text.find("WHAT THE FAIR AI KNEW") >= 0 and b2.result_label.text.find("REVEALED AT MATCH END") >= 0,
+		"post-match reveal shows win reason, stats, AI knowledge log and revealed cards")
 	ck(errs.count == e0, "no script errors during full HUD match" + ("" if errs.count == e0 else ": " + errs.last))
 	print("\nUI smoke: %d failure(s)" % fails.size())
 	OS.remove_logger(errs)

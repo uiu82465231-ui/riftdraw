@@ -37,7 +37,7 @@ var respawn_panel: PanelContainer
 var respawn_label: Label
 var respawn_uid: int = -1
 var result_panel: PanelContainer
-var result_label: Label
+var result_label: RichTextLabel
 var debug_panel: PanelContainer
 var debug_label: Label
 var debug_card_opt: OptionButton
@@ -208,15 +208,18 @@ func _build() -> void:
 
 	result_panel = PanelContainer.new()
 	result_panel.add_theme_stylebox_override("panel", UIKit.box(Color(0.08, 0.09, 0.12, 0.97), UIKit.GOLD, 14, 3))
-	result_panel.position = Vector2(660, 200)
-	result_panel.custom_minimum_size = Vector2(600, 0)
+	result_panel.position = Vector2(340, 70)
+	result_panel.custom_minimum_size = Vector2(1240, 0)
 	result_panel.visible = false
 	add_child(result_panel)
 	var resv := VBoxContainer.new()
 	result_panel.add_child(resv)
-	result_label = UIKit.label("", 16)
-	result_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	result_label.custom_minimum_size = Vector2(580, 0)
+	result_label = RichTextLabel.new()
+	result_label.bbcode_enabled = true
+	result_label.scroll_active = true
+	result_label.custom_minimum_size = Vector2(1220, 700)
+	result_label.add_theme_font_size_override("normal_font_size", 14)
+	result_label.add_theme_font_size_override("bold_font_size", 14)
 	resv.add_child(result_label)
 	resv.add_child(UIKit.button("Play Again", func(): back_to_menu.emit(), Vector2(0, 44)))
 
@@ -518,7 +521,7 @@ func _drain_events() -> void:
 			"boss_spawn":
 				banner("THE RIFT WARDEN AWAKENS (North Ford)", UIKit.PURPLE)
 			"boss_killed":
-				banner("%s TAKES THE BOSS BUFF (60s)" % RDSim.team_name(int(e["team"])).to_upper(), UIKit.team_color(int(e["team"])))
+				banner("%s TAKES THE BOSS BUFF (%ds)" % [RDSim.team_name(int(e["team"])).to_upper(), int(sim.data.waves["boss"]["buff"]["duration"])], UIKit.team_color(int(e["team"])))
 			"tower_destroyed":
 				banner("%s %s TOWER DESTROYED" % [RDSim.team_name(int(e["team"])).to_upper(), String(e["lane"]).to_upper()], UIKit.team_color(1 - int(e["team"])))
 			"deck_out":
@@ -537,16 +540,7 @@ func _show_result() -> void:
 		var s := sim.telemetry.summary(sim)
 		s["human"] = autopilot == null
 		RDTelemetry.append_history(s)
-	var s := sim.telemetry.summary(sim)
-	var head := "DRAW" if sim.winner == 2 else ("VICTORY" if sim.winner == ME else "DEFEAT")
-	var reason: String = {"base_destroyed": "Inner Base destroyed", "deck_out": "Deck Out", "deck_out_both": "both decks out",
-		"deck_out_both_tiebreak": "both decked out - structure HP tiebreak"}.get(sim.end_reason, sim.end_reason)
-	result_label.text = "%s  -  %s\n\nMatch duration %s   Rounds %d\nTactical Slow %.1f%% of match   Chain windows %d (timeouts %d)\nTraps set %d, triggered %d, destroyed before triggering %.0f%%\nFirst boss: %s   Hero kills %d - %d   Towers %d - %d" % [
-		head, reason, RDSim.fmt_time(float(s["duration"])), int(s["rounds"]), float(s["slow_pct"]), int(s["windows_opened"]), int(s["window_timeouts"]),
-		int(s["traps_set"]), int(s["traps_triggered"]), float(s["trap_destroyed_pct"]),
-		"none" if int(s["first_boss_team"]) < 0 else RDSim.team_name(int(s["first_boss_team"])),
-		s["hero_kills"][0], s["hero_kills"][1], s["towers_destroyed"][0], s["towers_destroyed"][1]]
-	result_label.add_theme_color_override("font_color", UIKit.GOLD if sim.winner == ME else UIKit.TEXT)
+	result_label.text = PostMatch.build(sim, ME)
 	result_panel.visible = true
 
 

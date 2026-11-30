@@ -536,7 +536,8 @@ func kill_unit(v: RDUnit, src_team: int, src_uid: int) -> void:
 					var h: RDUnit = sim.unit_by_id[uid]
 					if h.assignment == "boss":
 						h.assignment = h.prev_assignment if h.prev_assignment != "" else "mid"
-			sim.log_msg("%s slew the Rift Warden! 60s Boss Buff (+25%% dmg, +15%% CDR)." % sim.team_name(src_team))
+			sim.log_msg("%s slew the Rift Warden! %ds Boss Buff (+%d%% dmg, +%d%% CDR)." % [sim.team_name(src_team),
+				int(bf["duration"]), int(round((float(bf["attack_damage_mult"]) - 1.0) * 100.0)), int(round(float(bf["cdr"]) * 100.0))])
 			sim.emit_ev("boss_killed", {"team": src_team})
 		"hero":
 			_on_hero_killed(v, src_team, src_uid)

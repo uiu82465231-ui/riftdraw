@@ -22,7 +22,7 @@
     "respawn": 240.0,
     "hp": 5200, "atk": 95, "armor": 40, "range": 130, "attack_interval": 1.4, "speed": 45, "aggro": 0, "leash": 300,
     "gold": 300, "exp": 240,
-    "buff": {"duration": 60.0, "attack_damage_mult": 1.25, "tower_damage_mult": 1.25, "cdr": 0.15}
+    "buff": {"duration": 40.0, "attack_damage_mult": 1.15, "tower_damage_mult": 1.15, "cdr": 0.15}
   },
   "structures": {
     "tower": {"hp": 3000, "atk": 115, "armor": 40, "range": 170, "attack_interval": 1.0, "speed": 0, "aggro": 170, "gold": 250, "exp": 120},

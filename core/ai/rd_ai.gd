@@ -25,6 +25,8 @@ var pending: Dictionary = {}
 var pin_memory: Dictionary = {}
 var deployed: bool = false
 var last_decision_note: String = ""
+## Post-match reveal: key trap / chain decisions + the PUBLIC facts the AI used (never hidden info).
+var decision_log: Array = []   # [{time, kind, knew, chose}]
 
 # per-think index
 var my_heroes: Array = []
@@ -148,6 +150,28 @@ func _pick(cands: Array, threshold: float) -> Dictionary:
 	return ok[i] if i >= 0 else {}
 
 
+func _note(v: Dictionary, kind: String, knew: String, chose: String) -> void:
+	decision_log.append({"time": float(v["time"]), "kind": kind, "knew": knew, "chose": chose})
+	if decision_log.size() > 80:
+		decision_log = decision_log.slice(decision_log.size() - 60)
+
+
+func _public_ctx(v: Dictionary) -> String:
+	var pins := 0
+	for b in v["enemy"]["backrow"]:
+		if b["occupied"]:
+			pins += 1
+	return "enemy hand %d, deck %d, %d pin(s); my deck %d, progress %d/2" % [
+		int(v["enemy"]["hand_count"]), int(v["enemy"]["deck_count"]), pins, int(v["deck_count"]), int(v["progress"])]
+
+
+func _card_of(v: Dictionary, uid: int) -> String:
+	for c in v["hand"]:
+		if int(c["uid"]) == uid:
+			return data.card_name(c["id"])
+	return "?"
+
+
 # ================================================================== deploy / respawn
 
 func _deploy_cmd() -> Dictionary:
@@ -207,9 +231,44 @@ func _think_chain(v: Dictionary, out: Array) -> void:
 				delay = clampf(maxf(delay, float(data.balance["anti_tell_delay"]) + rng.range_f(-0.1, 0.5)), 1.4, 3.3)
 				cmd = {"type": "pass"}
 		pending = {"key": key, "at": real_clock + delay, "cmd": cmd}
+		var top: Dictionary = ch["links"][ch["links"].size() - 1]
+		var knew := "enemy L%d %s %s; %d open slot(s); %s" % [ch["links"].size(), data.card_name(top["card_id"]),
+			_link_target_text(top), int(ch["open_slots"]), _public_ctx(v)]
+		var chose := ""
+		if not choice.is_empty():
+			chose = "respond with %s" % _card_of(v, int(choice["uid"]))
+		elif v["legal_response"]:
+			chose = "pass while holding a legal response (delay %.1fs)" % delay
+		else:
+			chose = "no legal response -> core anti-tell auto-pass (1.5s)"
+		_note(v, "Chain", knew, chose)
 	if pending.get("cmd") != null and real_clock >= float(pending["at"]):
 		out.append(pending["cmd"])
 		pending["cmd"] = null
+
+
+func _link_target_text(l: Dictionary) -> String:
+	var t: Dictionary = l["target"]
+	if t.has("pos"):
+		var n := 0
+		for h in my_heroes:
+			if h["alive"] and (h["pos"] as Vector2).distance_to(t["pos"]) <= float(data.cards["rift_burst"]["radius"]) + 8.0:
+				n += 1
+		return "on an area holding %d of my heroes" % n
+	if t.has("hero") and int(t["hero"]) >= 0 and by_uid.has(int(t["hero"])):
+		var u: Dictionary = by_uid[int(t["hero"])]
+		return "on %s %s" % ["my" if int(u["team"]) == team else "their", data.hero_name(u["def_id"])]
+	if t.has("slot"):
+		return "on my Backrow slot %d" % (int(t["slot"]) + 1)
+	if t.has("unit"):
+		return "on a structure"
+	if int(l.get("bridge", -1)) >= 0:
+		return "at %s" % bridge_name(int(l["bridge"]))
+	return ""
+
+
+func bridge_name(i: int) -> String:
+	return String(data.map["bridges"][i]["name"])
 
 
 func _choose_response(v: Dictionary) -> Dictionary:
@@ -290,7 +349,8 @@ func _think_cards(v: Dictionary, out: Array) -> void:
 					for cr in creeps:
 						if cr["team"] != team and (cr["pos"] as Vector2).distance_to(pos) <= float(def["radius"]):
 							score += 0.1
-					cands.append({"u": minf(1.0, 0.25 + 0.25 * score) * float(w["aggro"]), "cmd": {"type": "play_card", "uid": uid, "target": {"pos": pos}}})
+					cands.append({"u": minf(1.0, 0.25 + 0.25 * score) * float(w["aggro"]), "cmd": {"type": "play_card", "uid": uid, "target": {"pos": pos}},
+						"kind": "Rift Burst", "why": "visible enemy heroes clustered (score %.1f) around %s" % [score, data.hero_name(e["def_id"])]})
 			"mark_for_siege":
 				var arc := _hero("archer")
 				if arc.is_empty() or not arc["alive"] or float(cds["archer"]) > 0.0:
@@ -325,7 +385,8 @@ func _think_cards(v: Dictionary, out: Array) -> void:
 					var u := _bridge_value(v, int(b), t)
 					if cid == "snare_decoy":
 						u *= 0.85
-					cands.append({"u": u * float(w["trap"]), "cmd": {"type": "play_card", "uid": uid, "target": {"bridge": int(b)}}})
+					cands.append({"u": u * float(w["trap"]), "cmd": {"type": "play_card", "uid": uid, "target": {"bridge": int(b)}},
+						"kind": "Set " + data.card_name(cid), "why": "%s value %.2f (from public hero assignments / boss timer)" % [bridge_name(int(b)), u]})
 			"backrow_breaker":
 				var odds := trap_odds(v)
 				for b in v["enemy"]["backrow"]:
@@ -338,7 +399,9 @@ func _think_cards(v: Dictionary, out: Array) -> void:
 						bait = 1.0 if kind == "snare_decoy" else float(odds["snare_decoy"])
 					var rel := _bridge_relevance(v, int(b["bridge"]))
 					var u := ((0.25 + 0.45 * rel) * threat - 0.25 * bait) * float(w["breaker"])
-					cands.append({"u": u, "cmd": {"type": "play_card", "uid": uid, "target": {"slot": int(b["slot"])}}})
+					var ident: String = ("revealed " + data.card_name(kind)) if kind != "" else "face-down, deck-list odds FC %d%% / Snare %d%%" % [int(float(odds["false_crossing"]) * 100.0), int(float(odds["snare_decoy"]) * 100.0)]
+					cands.append({"u": u, "cmd": {"type": "play_card", "uid": uid, "target": {"slot": int(b["slot"])}},
+						"kind": "Backrow Breaker", "why": "slot %d @ %s, %s, %s, relevance %.1f, bait risk %.2f" % [int(b["slot"]) + 1, bridge_name(int(b["bridge"])), ident, "armed" if _pin_armed(v, b) else "not armed yet", rel, bait]})
 			"phase_step":
 				for h in my_heroes:
 					if h["alive"] and _frac(h) < 0.25 and _danger_near(h["pos"], 220.0):
@@ -358,6 +421,8 @@ func _think_cards(v: Dictionary, out: Array) -> void:
 	var pick := _pick(cands, float(w["threshold"]))
 	if not pick.is_empty():
 		out.append(pick["cmd"])
+		if pick.has("why"):
+			_note(v, pick["kind"], "%s; %s" % [pick["why"], _public_ctx(v)], "play (utility %.2f after draw cost %.2f)" % [float(pick["u"]), cost])
 
 
 ## Deck Out awareness: a play that completes 2/2 forces a bonus draw = one card closer to losing.
@@ -478,6 +543,10 @@ func _think_bridges(v: Dictionary, out: Array) -> bool:
 			]
 			var choice: String = opts[maxi(0, rng.weighted_pick(weights))]
 			last_decision_note = "%s near %s pin: %s (threat %.2f)" % [h["def_id"], v["bridges"][bi]["name"], choice, threat]
+			var ident: String = ("revealed " + data.card_name(kind)) if kind != "" else "face-down, odds FC %d%% / Snare %d%% (deck list minus seen cards)" % [int(float(odds["false_crossing"]) * 100.0), int(float(odds["snare_decoy"]) * 100.0)]
+			var chose_txt: String = {"push": "push through", "test": "send Tank to test + hold 6s", "rotate": "rotate lanes", "breaker": "use Backrow Breaker"}[choice]
+			_note(v, "Bridge call", "%s approaching enemy pin %d @ %s (%s, %s); threat %.2f; %s" % [data.hero_name(h["def_id"]), int(b["slot"]) + 1,
+				v["bridges"][bi]["name"], ident, "armed" if _pin_armed(v, b) else "not armed", threat, _public_ctx(v)], chose_txt)
 			match choice:
 				"test":
 					out.append({"type": "order_hero", "hero": kn["uid"], "assignment": h["lane"]})

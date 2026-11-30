@@ -60,6 +60,29 @@ func test_determinism_and_replay() -> void:
 	eq(r.state_hash(), a.state_hash(), "command-log replay reproduces the match")
 
 
+func test_post_match_reveal_and_ai_knowledge_log() -> void:
+	var sim := _ai_sim(21)
+	for i in 6000:
+		sim.step()
+		if sim.phase == "over":
+			break
+	if sim.phase != "over":
+		sim.end_match(0, "base_destroyed")
+	var ai: RDAI = sim.controllers[1]
+	check(not ai.decision_log.is_empty(), "AI recorded key decisions (%d)" % ai.decision_log.size())
+	for e in ai.decision_log:
+		check(e.has("time") and e.has("knew") and e.has("chose"), "log entry has time/knew/chose")
+		var knew := String(e["knew"])
+		if knew.find("face-down") >= 0:
+			check(knew.find("False Crossing") < 0 and knew.find("Snare Decoy") < 0,
+				"face-down pin entries never name the hidden card: " + knew)
+	var report := PostMatch.build(sim, 0)
+	check(report.find(PostMatch.reason_text(sim)) >= 0, "report states the win reason")
+	check(report.find("MATCH STATS") >= 0, "report has match stats")
+	check(report.find("WHAT THE FAIR AI KNEW") >= 0, "report has the AI knowledge section")
+	check(report.find("REVEALED AT MATCH END") >= 0, "report reveals hidden cards at the end")
+
+
 func test_ai_vs_ai_progresses() -> void:
 	var sim := _ai_sim(5)
 	for i in 6000:   # 5 real minutes

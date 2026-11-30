@@ -318,6 +318,7 @@ func _set_trap(team: int, idx: int, target: Dictionary) -> Dictionary:
 	sim.telemetry.traps_set += 1
 	sim.log_msg("%s Sets a card in Backrow slot %d -> %s." % [sim.team_name(team), slot + 1, sim.map.bridges[b]["name"]])
 	sim.emit_ev("trap_set", {"team": team, "slot": slot, "bridge": b})
+	sim.reveal("%s Set %s face-down in slot %d @ %s" % [sim.team_name(team), data.card_name(card["id"]), slot + 1, sim.map.bridges[b]["name"]])
 	_add_progress(team)
 	return sim.ok({"slot": slot})
 
@@ -511,6 +512,8 @@ func _activate_trap(team: int, slot: int, cause: String, hero_uid: int) -> void:
 	sim.telemetry.traps_triggered += 1
 	sim.log_msg("%s trap %s activates at %s!" % [sim.team_name(team), data.card_name(tr["id"]), sim.map.bridges[int(tr["bridge"])]["name"]])
 	sim.emit_ev("trap_triggered", {"team": team, "slot": slot, "card": tr["id"], "cause": cause})
+	sim.reveal("%s %s (slot %d) activated - %s" % [sim.team_name(team), data.card_name(tr["id"]), slot + 1,
+		"counter-activated vs Backrow Breaker" if cause == "removal" else "enemy hero on the crossing"])
 	var link := {"owner": team, "card_id": tr["id"], "uid": tr["uid"], "kind": "trap", "target": {"hero": hero_uid},
 		"slot": slot, "bridge": int(tr["bridge"]), "negated": false, "cause": cause}
 	if chain_active():
@@ -633,6 +636,7 @@ func _resolve_breaker(l: Dictionary) -> String:
 	ep.discard.append(tr["id"])
 	if tr["state"] == "set":
 		sim.telemetry.traps_destroyed_untriggered += 1
+		sim.reveal("%s Breaker destroyed %s's face-down %s (slot %d) before it triggered" % [sim.team_name(int(l["owner"])), sim.team_name(tt), data.card_name(tr["id"]), slot + 1])
 		return "destroys a Set %s before it triggered" % data.card_name(tr["id"])
 	# Activated trap: card is destroyed but its link still resolves (Destroy != Negate).
 	tr["state"] = "destroyed"
