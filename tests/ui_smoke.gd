@@ -337,6 +337,103 @@ func _run() -> void:
 	m.queue_free()
 	await _frames(3)
 
+	# --- Phase 3: Deck Out pressure, lethal-play confirmation, structure preview
+	var sim4 := RDSim.new(RDData.load_default(), {"seed": 6, "spawn_waves": false, "spawn_jungle": false, "spawn_boss": false})
+	sim4.quick_deploy()
+	var b4 := BattleScreen.new()
+	root.add_child(b4)
+	b4.start(sim4, false)
+	await _frames(4)
+	sim4.players[1].deck.clear()
+	await _frames(2)
+	ck(b4.pressure_label.text.find("RED DECK EMPTY") >= 0, "top bar: Red loses at the next draw (%s)" % b4.pressure_label.text)
+	sim4.players[1].deck = ["brace", "brace"]
+	sim4.debug_clear_hand(1)   # Red holds nothing -> chains resolve at once
+	# structure preview wiring
+	var tw4 := sim4.combat.tower(1, "mid")
+	var ss4 := sim4.debug_give_card(0, "siege_strike")
+	await _frames(2)
+	b4._on_card_clicked(ss4)
+	ck(b4.map_view.structure_card == "siege_strike", "aiming Siege Strike switches the map to structure preview")
+	var smv := InputEventMouseMotion.new()
+	smv.position = b4.map_view._unit_screen(tw4)
+	b4.map_view._gui_input(smv)
+	await _frames(2)
+	ck(b4.map_view.hover_structure_uid == tw4.uid, "hovering the Red Mid tower selects it for the preview card")
+	var pv4: Dictionary = sim4.cards.structure_preview(0, tw4)
+	var hp4 := tw4.hp
+	b4._on_map_click(tw4.pos, MOUSE_BUTTON_LEFT)
+	await _tick(b4, 40)
+	ck(absf((hp4 - tw4.hp) - float(pv4["strike_damage"])) < 0.01, "real Siege Strike damage == previewed %d" % int(pv4["strike_damage"]))
+	ck(b4.map_view.structure_card == "", "preview mode cleared after firing")
+	# lethal play guard
+	sim4.players[0].deck.clear()
+	sim4.players[0].progress = 1
+	var br4 := sim4.debug_give_card(0, "brace")
+	var kn4 := sim4.combat.hero_unit(0, "knight")
+	await _frames(2)
+	ck(b4.pressure_label.text.find("BOTH DECKS") >= 0 or b4.pressure_label.text.find("YOUR DECK IS EMPTY") >= 0, "top bar warns about our empty deck")
+	b4._on_card_clicked(br4)
+	b4._on_hero_panel_clicked(kn4.uid)
+	await _frames(2)
+	ck(b4.lethal_panel.visible and sim4.players[0].hand_index(br4) >= 0 and b4.selected_uid == br4, "lethal play blocked once: warning shown, card + selection kept")
+	_key(b4, KEY_ESCAPE)
+	await _frames(1)
+	ck(not b4.lethal_panel.visible and b4.selected_uid == -1, "Esc cancels the lethal warning")
+	b4._on_card_clicked(br4)
+	b4._on_hero_panel_clicked(kn4.uid)
+	b4._on_hero_panel_clicked(kn4.uid)
+	await _frames(3)
+	ck(sim4.phase == "over" and sim4.winner == 1 and sim4.end_reason == "deck_out", "confirming the same play draws from the empty deck and loses (as warned)")
+	b4.queue_free()
+	await _frames(2)
+
+	# --- Challenge: planning pause, Plan B through the real UI, timeout, retry, leave
+	var mc: Node = load("res://scenes/main.gd").new()
+	root.add_child(mc)
+	await _frames(3)
+	mc.start_challenge()
+	await _frames(4)
+	var cb: BattleScreen = mc.current
+	var cd: ChallengeDirector = cb.tutorial
+	ck(cb.paused and not bool(cd.sc.get("clock_started", false)), "challenge starts paused for planning, clock not running")
+	ck(cb.map_view.highlight_pin == Vector2i(1, int(cd.sc["trap_slot"])), "the guarding enemy pin is highlighted during planning")
+	cd._top_btn.emit_signal("pressed")
+	await _frames(2)
+	ck(not cb.paused and bool(cd.sc.get("clock_started", false)), "first order (Squad -> Top) starts the battle and the clock")
+	var top4 := cb.sim.unit(int(cd.sc["targets"]["top"]))
+	cb._on_card_clicked(int(cd.sc["uids"]["mark_for_siege"]))
+	cb._on_map_click(top4.pos, MOUSE_BUTTON_LEFT)
+	var gg := 0
+	while top4.marked_until <= cb.sim.game_time and gg < 60:
+		await _tick(cb, 4)
+		gg += 1
+	ck(top4.marked_until > cb.sim.game_time, "Mark for Siege landed on the Top tower")
+	cb._on_card_clicked(int(cd.sc["uids"]["siege_strike"]))
+	cb._on_map_click(top4.pos, MOUSE_BUTTON_LEFT)
+	gg = 0
+	while cd.result == "" and gg < 400:
+		await _tick(cb, 15)
+		gg += 1
+	ck(cd.result == "win" and cd.plan == "B" and cd._title.text.find("PLAN B") >= 0, "Plan B through the UI wins and is named in the debrief (%s, %s)" % [cd.result, cd.plan])
+	ck(cd._body.text.find("False Crossing") >= 0, "debrief reveals the hidden card afterwards")
+	cd._retry_btn.emit_signal("pressed")
+	await _frames(4)
+	cb = mc.current
+	cd = cb.tutorial
+	cd._top_btn.emit_signal("pressed")
+	gg = 0
+	while cd.result == "" and gg < 400:
+		await _tick(cb, 15)
+		gg += 1
+	ck(cd.result == "timeout" and cd._title.text == "OUT OF TIME", "Top without the siege combo runs out of time (fail panel with Retry)")
+	cd._menu_btn.emit_signal("pressed")
+	await _frames(3)
+	ck(mc.current is PrematchScreen, "leaving the challenge returns to the start screen")
+	ck(errs.count == 0, "no script errors in Phase 3 flows" + ("" if errs.count == 0 else ": " + errs.last))
+	mc.queue_free()
+	await _frames(3)
+
 	# --- autopilot match through the HUD at 4x
 	var sim2 := RDSim.new(RDData.load_default(), {"seed": 11})
 	sim2.controllers[1] = RDAI.new(1, "trapper", sim2.data, 12)
