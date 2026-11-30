@@ -943,11 +943,12 @@ func _draw_pin_card(o: Control, sp: Vector2, team: int, e: Dictionary) -> void:
 	var lines: Array = [
 		"BACKROW %d  -  %s" % [int(e["slot"]) + 1, "YOURS" if team == my_team else "ENEMY"],
 		UIKit.backrow_card_label(sim, e),
-		"%s  -  %s" % [e["bridge_name"], UIKit.backrow_status(sim, e)],
+		e["bridge_name"],
 	]
+	lines.append_array(UIKit.backrow_detail_lines(sim, e))
 	if team != my_team and not e["known"]:
 		lines.append("Hidden until it triggers or is revealed")
-	var w := 250.0
+	var w := 360.0
 	var h := 18.0 * lines.size() + 12.0
 	var pos := sp + Vector2(18, -h - 8)
 	pos.x = clampf(pos.x, 4.0, size.x - w - 4.0)

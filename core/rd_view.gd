@@ -20,9 +20,11 @@ static func public_backrow(sim, viewer: int, owner: int) -> Array:
 			continue
 		var known: bool = viewer == owner or bool(tr["revealed"])
 		var b := int(tr["bridge"])
+		var tm: Dictionary = sim.cards.trap_timing(tr)
 		out.append({"slot": i, "occupied": true, "bridge": b, "bridge_name": String(sim.map.bridges[b]["name"]),
 			"set_time": float(tr["set_time"]), "set_round": int(tr["set_round"]), "state": tr["state"],
-			"armed": sim.cards.is_armed(tr), "known": known, "revealed": bool(tr["revealed"]),
+			"armed": sim.cards.is_armed(tr), "live": tm["live"], "live_in": tm["live_in"], "counter_in": tm["counter_in"],
+			"known": known, "revealed": bool(tr["revealed"]),
 			"card_id": String(tr["id"]) if known else ""})
 	return out
 

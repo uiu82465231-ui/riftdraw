@@ -36,6 +36,11 @@ var _braced_knight := false
 var _brace_target := ""
 var _passed_why := ""
 var _deck_before := 0
+var _bonus_before := -1
+var _bonus_after := -1
+var _hero_before := {}        # uid -> [hp, shield] at the moment the Chain opened (battlefield paused)
+var _burst_hits: Array = []
+var _brace_amount := 0.0
 var _bonus_seen := false
 var _result_text := ""
 
@@ -114,7 +119,7 @@ func _go(s: String) -> void:
 			var slot := _my_trap_slot()
 			force_highlight = Vector2i(0, slot)
 			_show("TRAP SET - BACKROW %d = PIN %d" % [slot + 1, slot + 1],
-				"Your False Crossing is in Backrow slot %d, and pin %d marks the %s - the number is the slot, not the bridge. It fires 2s after Set when an enemy hero steps on the crossing. Next Round, after 10s, it becomes ARMED and can also counter a Backrow Breaker. Hover a pin or slot to see its partner." % [slot + 1, slot + 1, bname],
+				"Your False Crossing is in Backrow slot %d, and pin %d marks the %s - the number is the slot, not the bridge. LIVE (%.0fs after Set): it fires when an enemy hero steps on the crossing. COUNTER READY (next Round + %.0fs): it can also answer a Backrow Breaker. The slot and the pin show both clocks; hover either to see its partner." % [slot + 1, slot + 1, bname, float(sim.bal["trap_natural_trigger_delay"]), float(sim.bal["trap_arm_min_seconds"])],
 				["next", "skip"])
 		"chain_wait":
 			bot.cue_cast = true
@@ -132,7 +137,7 @@ func _go(s: String) -> void:
 		"draw":
 			var me: RDPlayer = sim.players[0]
 			_show("TUTORIAL 4/5 - PLAY 2, DRAW 1",
-				"You played 2 cards (False Crossing + Brace), so you drew 1 bonus card: Deck %d -> %d. Every 2 cards played = 1 extra draw, plus 1 draw for everyone every 45s. Your deck is also your clock." % [_deck_before, me.deck.size()],
+				"You played 2 cards (False Crossing + Brace), so you drew 1 bonus card: Deck %d -> %d. Every 2 cards played = 1 extra draw, plus 1 draw for everyone every %ds. Your deck is also your clock (now %d)." % [_bonus_before, _bonus_after, int(sim.bal["round_seconds"]), me.deck.size()],
 				["next", "skip"])
 		"win":
 			_show("TUTORIAL 5/5 - HOW TO WIN",
@@ -201,6 +206,14 @@ func on_event(e: Dictionary) -> void:
 				var k := sim.unit(knight_uid)
 				_chain_hp = k.hp
 				_chain_shield = k.shield_total()
+				_hero_before = {}
+				for uid in sim.combat.heroes[0]:
+					var h: RDUnit = sim.unit_by_id[uid]
+					_hero_before[uid] = [h.hp, h.shield_total()]
+				_burst_hits = []
+				_brace_amount = 0.0
+				_bonus_before = -1
+				_bonus_after = -1
 				_braced_knight = false
 				_brace_target = ""
 				_passed_why = ""
@@ -214,36 +227,56 @@ func on_event(e: Dictionary) -> void:
 			if step == "chain" and e["card"] == "brace" and int(e["owner"]) == 0:
 				var hid := int(e["target"].get("hero", -1))
 				_braced_knight = hid == knight_uid
+				_brace_amount = float(e.get("amount", 0.0))
 				var u := sim.unit(hid)
 				_brace_target = sim.data.hero_name(u.def_id) if u else "?"
+			if step == "chain" and e["card"] == "rift_burst" and int(e["owner"]) == 1:
+				_burst_hits = (e.get("hits", []) as Array).duplicate()
 		"chain_resolved":
 			if step == "chain":
 				_evaluate_chain()
 		"draw":
-			if int(e["team"]) == 0 and e["reason"] == "bonus":
+			if int(e["team"]) == 0 and e["reason"] == "bonus" and not _bonus_seen:
 				_bonus_seen = true
+				_bonus_before = int(e.get("deck_before", -1))
+				_bonus_after = int(e.get("deck_after", -1))
 				if step == "draw_wait":
 					_go("draw")
+
+
+## Other heroes the same Rift Burst hit (from the resolved link), with their real HP loss.
+func _others_hit_text() -> String:
+	var parts: Array = []
+	for uid in _burst_hits:
+		if int(uid) == knight_uid or not _hero_before.has(int(uid)):
+			continue
+		var h := sim.unit(int(uid))
+		var before: Array = _hero_before[int(uid)]
+		var loss := maxf(0.0, float(before[0]) - h.hp)
+		parts.append("%s (-%d HP)" % [sim.data.hero_name(h.def_id), int(loss)])
+	if parts.is_empty():
+		return ""
+	return " The blast also hit %s - Brace shields only the one hero it targets." % ", ".join(parts)
 
 
 func _evaluate_chain() -> void:
 	var k := sim.unit(knight_uid)
 	var hp_loss := maxf(0.0, _chain_hp - k.hp)
-	var bdef: Dictionary = sim.data.cards["brace"]
-	var brace_amt := float(bdef["shield"]) + float(bdef["shield_per_level"]) * k.level if _braced_knight else 0.0
+	var brace_amt := _brace_amount if _braced_knight else 0.0
 	var absorbed := maxf(0.0, _chain_shield + brace_amt - k.shield_total())
 	var dmg := absorbed + hp_loss
+	var others := _others_hit_text()
 	if _braced_knight:
-		_result_text = "Brace gave your Knight a %d shield first; Rift Burst then hit for %d. The shield absorbed %d, so the Knight lost %d HP (%d left)." % [int(brace_amt), int(dmg), int(absorbed), int(hp_loss), int(k.hp)]
+		_result_text = "Brace gave your Knight a %d shield first; Rift Burst then hit him for %d. The shield absorbed %d, so the Knight lost %d HP (%d left).%s" % [int(brace_amt), int(dmg), int(absorbed), int(hp_loss), int(k.hp), others]
 		_go("brace_ok")
 		return
 	match _passed_why:
 		"pass":
-			fail_reason = "You passed, so Rift Burst hit your unprotected Knight for %d HP." % int(hp_loss)
+			fail_reason = "You passed, so Rift Burst hit your unprotected Knight for %d HP.%s" % [int(hp_loss), others]
 		"timeout":
-			fail_reason = "Time ran out, so Rift Burst hit your unprotected Knight for %d HP." % int(hp_loss)
+			fail_reason = "Time ran out, so Rift Burst hit your unprotected Knight for %d HP.%s" % [int(hp_loss), others]
 		_:
-			fail_reason = "Brace went to %s instead of the Knight, so Rift Burst hit him for %d HP." % [_brace_target, int(hp_loss)]
+			fail_reason = "Brace went to %s instead of the Knight, so Rift Burst hit him for %d HP.%s" % [_brace_target, int(hp_loss), others]
 	_go("fail")
 
 

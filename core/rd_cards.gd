@@ -187,7 +187,8 @@ func draw(team: int, reason: String) -> void:
 		pl.hand.append({"uid": new_card_uid(), "id": cid})
 	if reason == "bonus":
 		pl.bonus_draws += 1
-	sim.emit_ev("draw", {"team": team, "reason": reason})
+	# deck sizes captured at this exact draw, so UI text never re-reads a later deck size
+	sim.emit_ev("draw", {"team": team, "reason": reason, "deck_before": pl.deck.size() + 1, "deck_after": pl.deck.size()})
 
 
 func on_new_round() -> void:
@@ -459,6 +460,22 @@ func is_armed(tr: Dictionary) -> bool:
 	return sim.round_num > int(tr["set_round"]) and sim.game_time - float(tr["set_time"]) >= float(bal["trap_arm_min_seconds"])
 
 
+## Two separate trap clocks (both derivable from public info: set time + set round):
+##  live    - fires when an enemy hero steps on its crossing (trap_natural_trigger_delay after Set)
+##  counter - may counter-activate when targeted by Backrow Breaker ("armed": next Round AND
+##            trap_arm_min_seconds after Set); a position trap also needs an enemy hero on the crossing.
+func trap_timing(tr: Dictionary) -> Dictionary:
+	var age: float = sim.game_time - float(tr["set_time"])
+	var live_delay := float(bal["trap_natural_trigger_delay"])
+	var arm_delay := float(bal["trap_arm_min_seconds"])
+	var counter_in := maxf(0.0, arm_delay - age)
+	if sim.round_num <= int(tr["set_round"]):
+		counter_in = maxf(counter_in, sim.round_time_left())
+	return {"live": age >= live_delay, "live_in": maxf(0.0, live_delay - age),
+		"counter_ready": is_armed(tr), "counter_in": 0.0 if is_armed(tr) else counter_in,
+		"live_delay": live_delay, "arm_delay": arm_delay}
+
+
 func enemy_hero_in_zone(owner: int, bridge: int, zone_mult: float, prefer_uid: int) -> RDUnit:
 	var c: Vector2 = sim.map.bridges[bridge]["pos"]
 	var r: float = sim.map.bridge_radius * zone_mult
@@ -579,6 +596,7 @@ func _resolve_link(l: Dictionary, idx: int) -> void:
 			if u != null and u.alive:
 				var amt := float(def["shield"]) + float(def["shield_per_level"]) * u.level
 				sim.combat.add_shield(u, amt, float(def["duration"]))
+				l["amount"] = amt
 				text = "shields %s for %d" % [data.hero_name(u.def_id), int(amt)]
 			else:
 				text = "fizzles"
@@ -621,7 +639,8 @@ func _resolve_link(l: Dictionary, idx: int) -> void:
 	var line := "L%d %s: %s" % [idx, data.card_name(l["card_id"]), text]
 	resolution_log.append(line)
 	sim.log_msg("  resolve " + line)
-	sim.emit_ev("link_resolved", {"link": idx, "card": l["card_id"], "owner": owner, "text": text, "target": l["target"]})
+	sim.emit_ev("link_resolved", {"link": idx, "card": l["card_id"], "owner": owner, "text": text, "target": l["target"],
+		"hits": (l.get("hits", []) as Array).duplicate(), "amount": float(l.get("amount", 0.0))})
 
 
 ## Siege Strike raw damage against a structure as it stands right now (x marked_mult if Marked).

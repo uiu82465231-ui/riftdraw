@@ -160,20 +160,37 @@ static func draw_role_icon(ci: CanvasItem, c: Vector2, role: String, r: float, r
 			ci.draw_circle(c, r * 0.45, w)
 
 
-## Short status for a public Backrow entry (RDView.public_backrow): what this player is allowed to know.
-static func backrow_status(sim: RDSim, e: Dictionary) -> String:
+## Short status for a public Backrow entry (RDView.public_backrow). Two separate clocks:
+## LIVE = fires when an enemy hero steps on its crossing; COUNTER = may answer a Backrow Breaker.
+static func backrow_status(_sim: RDSim, e: Dictionary) -> String:
 	if not e.get("occupied", false):
 		return "empty"
 	if e["state"] == "activated":
 		return "ACTIVATED"
+	var live := "LIVE" if e["live"] else "live in %ds" % int(ceil(float(e["live_in"])))
+	var counter := "COUNTER READY" if e["armed"] else "counter in %ds" % int(ceil(float(e["counter_in"])))
+	return "%s - %s" % [live, counter]
+
+
+## Longer explanation for pin cards / tutorial text. Card-specific notes only when the card is known.
+static func backrow_detail_lines(sim: RDSim, e: Dictionary) -> Array:
+	var out: Array = []
+	if not e.get("occupied", false) or e["state"] == "activated":
+		return out
+	var bal: Dictionary = sim.bal
+	if e["live"]:
+		out.append("Steps: LIVE - fires when an enemy hero steps on %s" % e["bridge_name"])
+	else:
+		out.append("Steps: live in %ds (%.0fs after Set)" % [int(ceil(float(e["live_in"]))), float(bal["trap_natural_trigger_delay"])])
+	var note := ""
+	if e["known"]:
+		var kind := String(sim.data.cards[e["card_id"]].get("trap_kind", ""))
+		note = " - only if an enemy hero is on the crossing" if kind == "position" else " - reacts even with no hero there"
 	if e["armed"]:
-		return "ARMED"
-	var t := sim.game_time
-	var need_time := float(sim.bal["trap_arm_min_seconds"]) - (t - float(e["set_time"]))
-	var eta := need_time
-	if sim.round_num <= int(e["set_round"]):
-		eta = maxf(need_time, sim.round_time_left())
-	return "arms in %ds" % int(ceil(maxf(eta, 0.0)))
+		out.append("Vs Breaker: COUNTER READY%s" % note)
+	else:
+		out.append("Vs Breaker: counter in %ds (next Round + %.0fs after Set)" % [int(ceil(float(e["counter_in"]))), float(bal["trap_arm_min_seconds"])])
+	return out
 
 
 static func backrow_card_label(sim: RDSim, e: Dictionary) -> String:

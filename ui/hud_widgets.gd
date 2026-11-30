@@ -231,7 +231,7 @@ class BackrowView extends Control:
 			UIKit.text(self, r.position + Vector2(5, 22), str(slot + 1), 14, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER, 22)
 			UIKit.text(self, r.position + Vector2(32, 21), UIKit.backrow_card_label(sim, e), 13, Color.WHITE, HORIZONTAL_ALIGNMENT_LEFT, w - 36)
 			var st := UIKit.backrow_status(sim, e)
-			UIKit.text(self, r.position + Vector2(8, 41), "%s - %s" % [e["bridge_name"], st], 12, UIKit.GOLD if st == "ARMED" else UIKit.MUTED.lightened(0.2), HORIZONTAL_ALIGNMENT_LEFT, w - 12)
+			UIKit.text(self, r.position + Vector2(8, 41), "%s - %s" % [e["bridge_name"], st], 12, UIKit.GOLD if e["armed"] else UIKit.MUTED.lightened(0.2), HORIZONTAL_ALIGNMENT_LEFT, w - 12)
 			if e["revealed"]:
 				UIKit.text(self, r.position + Vector2(w - 62, 21), "revealed", 10, UIKit.HP_RED)
 
@@ -408,7 +408,20 @@ class ResponseBar extends Control:
 			state = "hidden"
 		visible = state != "hidden"
 		pass_btn.visible = state == "respond"
+		pass_btn.modulate = Color(1.0, 0.85, 0.3) if advice() != "" else Color.WHITE
 		queue_redraw()
+
+	## Only for cases the card effects settle for certain. If the opponent's Backrow Breaker targets
+	## our Backrow and we hold priority, a counter-activation (if legal) has already happened, and no
+	## Response in the game (Phase Step, Anchor Sigil, Brace) or Breaker stops a destroy - so say so.
+	func advice() -> String:
+		var c: RDCards = sim.cards
+		if not c.chain_active() or c.priority != my_team:
+			return ""
+		var l: Dictionary = c.chain[c.chain.size() - 1]
+		if int(l["owner"]) != my_team and l["card_id"] == "backrow_breaker" and int(l["target"].get("team", -1)) == my_team:
+			return "None of your cards can stop Backrow Breaker destroying your Backrow %d - Phase Step, Anchor Sigil and Brace don't protect it. Pass to let it resolve." % (int(l["target"]["slot"]) + 1)
+		return ""
 
 	func latest_link_text() -> String:
 		var c: RDCards = sim.cards
@@ -475,8 +488,14 @@ class ResponseBar extends Control:
 		if state == "respond":
 			UIKit.bar(self, Rect2(14, 62, text_w - 14, 6), c.window_left / c.window_seconds(), Color(1, 0.8, 0.3))
 			var hint := "Playable now: %s   -   last card resolves first" % ", ".join(playable_names) if not playable_names.is_empty() else "Nothing playable - Pass"
+			var hint_col := UIKit.MUTED.lightened(0.25)
+			var adv := advice()
+			if adv != "":
+				hint = adv
+				hint_col = Color(1.0, 0.8, 0.35)
 			if targeting_text != "":
 				hint = targeting_text
-			UIKit.text(self, Vector2(14, 84), hint, 13, UIKit.TEAL if targeting_text != "" else UIKit.MUTED.lightened(0.25), HORIZONTAL_ALIGNMENT_LEFT, text_w)
+				hint_col = UIKit.TEAL
+			UIKit.text(self, Vector2(14, 84), hint, 13, hint_col, HORIZONTAL_ALIGNMENT_LEFT, text_w)
 		elif state == "waiting":
 			UIKit.text(self, Vector2(14, 78), "Chain slots left: %d   -   details in the Chain Stack panel" % c.open_slots(), 12, UIKit.MUTED, HORIZONTAL_ALIGNMENT_LEFT, text_w)
