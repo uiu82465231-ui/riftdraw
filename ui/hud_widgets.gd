@@ -173,11 +173,16 @@ class DeckWidget extends Control:
 			draw_circle(c, 12, UIKit.GOLD if k < pl.progress else Color(0, 0, 0, 0.5))
 			draw_arc(c, 12, 0, TAU, 20, UIKit.GOLD, 1.5)
 		UIKit.text(self, Vector2(100, 174), "%d / %d" % [pl.progress, every], 18, Color.WHITE)
-		UIKit.text(self, Vector2(10, 200), "Play 2 cards -> Draw 1", 11, UIKit.MUTED)
-		if warn:
-			UIKit.text(self, Vector2(10, 220), "DECK EMPTY: next draw loses!", 11, UIKit.HP_RED)
-		elif pl.progress + 1 >= every and pl.deck.size() <= 2:
-			UIKit.text(self, Vector2(10, 220), "Next play forces a draw", 11, UIKit.GOLD)
+		var en: RDPlayer = sim.players[1 - team]
+		UIKit.text(self, Vector2(10, 198), "You %d  -  %s %d" % [pl.deck.size(), RDSim.team_name(1 - team), en.deck.size()], 12, UIKit.TEXT)
+		var short: Array = UIKit.deck_pressure_short(sim, team)
+		if short.is_empty():
+			UIKit.text(self, Vector2(10, 220), "Play 2 cards -> Draw 1", 11, UIKit.MUTED)
+		else:
+			var r := Rect2(4, 205, size.x - 8, 24)
+			draw_rect(r, Color(short[1], 0.18))
+			draw_rect(r, short[1], false, 1.5)
+			UIKit.text(self, Vector2(8, 222), String(short[0]), 12, short[1], HORIZONTAL_ALIGNMENT_LEFT, size.x - 14)
 
 
 class BackrowView extends Control:

@@ -55,6 +55,9 @@ var highlight_pin := Vector2i(-1, -1)
 ## Tutorial hints (no effect when -1).
 var tutorial_bridge: int = -1
 var tutorial_hero_uid: int = -1
+## Structure preview: the tower/base under the mouse, and which siege card is being aimed (if any).
+var hover_structure_uid: int = -1
+var structure_card: String = ""
 
 
 func _ready() -> void:
@@ -239,6 +242,7 @@ func _gui_input(event: InputEvent) -> void:
 	if event is InputEventMouseMotion:
 		hover_world = screen_to_world(event.position)
 		hover_pin = pin_at_screen(event.position)
+		hover_structure_uid = structure_at_screen(event.position)
 		if _drag:
 			_pan(Vector2(-event.relative.x, -event.relative.y) * cam_dist * 0.0012)
 			_apply_camera()
@@ -308,6 +312,19 @@ func pin_pos(team: int, bridge: int) -> Vector2:
 	var b: Vector2 = sim.map.bridges[bridge]["pos"]
 	var d := (sim.map.river_b - sim.map.river_a).normalized()
 	return b + river_normal(team) * 62.0 - d * 30.0
+
+
+func structure_at_screen(sp: Vector2) -> int:
+	var best := -1
+	var best_d := 46.0
+	for u in sim.units:
+		if not u.alive or not u.is_structure():
+			continue
+		var d := _unit_screen(u).distance_to(sp)
+		if d < best_d:
+			best_d = d
+			best = u.uid
+	return best
 
 
 func pin_screen(team: int, slot: int) -> Vector2:
@@ -801,7 +818,9 @@ func _draw_overlay() -> void:
 				if u.kind == "base" and not sim.combat.base_vulnerable(u.team):
 					UIKit.text_outlined(o, p + Vector2(0, -12), "PROTECTED", 10, Color(0.75, 0.9, 1.0))
 				if u.marked_until > t:
-					UIKit.text_outlined(o, p + Vector2(0, -14), "MARKED %ds" % int(u.marked_until - t), 11, Color(1, 0.5, 0.4))
+					_draw_mark_timer(o, p + Vector2(0, -30), u.marked_until - t)
+				if structure_card != "" and u.team != my_team:
+					_draw_target_chip(o, p + Vector2(0, -54 if u.marked_until > t else -24), u)
 			"jungle":
 				if u.hp < u.max_hp:
 					UIKit.bar(o, Rect2(p + Vector2(-12, -4), Vector2(24, 3)), u.hp_frac(), hpc)
@@ -851,6 +870,72 @@ func _draw_overlay() -> void:
 		var c: Color = f["color"]
 		c.a = 1.0 - k * k
 		UIKit.text_outlined(o, cam.unproject_position(p3) + Vector2(0, -30.0 * k), String(f["text"]), int(f["size"]), c)
+	# hovered structure (drawn last so pins / floating text never cover it): HP, Protected/Exposed, Mark timer, Siege Strike estimate (same formula as the sim)
+	var hs := sim.unit(hover_structure_uid)
+	if hs != null and hs.alive and units.has(hs.uid):
+		var h3 := (units[hs.uid]["holder"] as Node3D).position + Vector3(0, float(TOP_H.get(hs.kind, 1.0)), 0)
+		if not cam.is_position_behind(h3):
+			_draw_structure_card(o, cam.unproject_position(h3), hs)
+
+
+func _draw_mark_timer(o: Control, c: Vector2, left: float) -> void:
+	var dur := float(sim.data.cards["mark_for_siege"]["duration"])
+	o.draw_circle(c, 15, Color(0.1, 0.02, 0.02, 0.85))
+	o.draw_arc(c, 15, -PI / 2, -PI / 2 + TAU * clampf(left / dur, 0, 1), 32, Color(1, 0.35, 0.3), 3.5)
+	UIKit.text(o, c + Vector2(-15, 5), "%d" % int(ceil(left)), 14, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER, 30)
+	UIKit.text_outlined(o, c + Vector2(0, -20), "MARK", 11, Color(1, 0.55, 0.45))
+
+
+func _draw_target_chip(o: Control, c: Vector2, s: RDUnit) -> void:
+	var pv: Dictionary = sim.cards.structure_preview(my_team, s)
+	var txt := ""
+	var col := Color(1, 0.75, 0.4)
+	if pv["protected"]:
+		txt = "PROTECTED"
+		col = Color(0.7, 0.85, 1.0)
+	elif structure_card == "siege_strike":
+		txt = "-%d%s" % [int(pv["strike_damage"]), "  KILL" if pv["kills"] else ""]
+		col = Color(1, 0.4, 0.3) if pv["kills"] else Color(1, 0.75, 0.4)
+	else:
+		txt = "MARK" if not pv["marked"] else "re-MARK"
+	var w := UIKit.font().get_string_size(txt, HORIZONTAL_ALIGNMENT_LEFT, -1, 13).x + 14
+	o.draw_style_box(UIKit.box(Color(0.05, 0.05, 0.07, 0.9), col, 5, 2), Rect2(c + Vector2(-w * 0.5, -16), Vector2(w, 20)))
+	UIKit.text(o, c + Vector2(-w * 0.5, -1), txt, 13, col, HORIZONTAL_ALIGNMENT_CENTER, w)
+
+
+## Preview card for a tower / base: what the player can see before committing a siege card.
+func _draw_structure_card(o: Control, sp: Vector2, s: RDUnit) -> void:
+	var pv: Dictionary = sim.cards.structure_preview(my_team, s)
+	var own := s.team == my_team
+	var name := "%s %s" % [RDSim.team_name(s.team).to_upper(), "INNER BASE" if s.kind == "base" else s.lane.to_upper() + " TOWER"]
+	var lines: Array = [[name, UIKit.team_color(s.team).lightened(0.35), 14]]
+	lines.append(["HP %d / %d" % [int(pv["hp"]), int(pv["max_hp"])], UIKit.TEXT, 13])
+	if s.kind == "base":
+		lines.append(["PROTECTED - destroy an Outer Tower first" if pv["protected"] else "EXPOSED - can be damaged", Color(0.7, 0.85, 1.0) if pv["protected"] else Color(1, 0.6, 0.4), 13])
+	lines.append(["MARKED - %.1fs left (Siege Strike x%.2f)" % [pv["mark_left"], float(sim.data.cards["siege_strike"]["marked_mult"])] if pv["marked"] else "Not marked", Color(1, 0.5, 0.4) if pv["marked"] else UIKit.MUTED, 13])
+	if not own and not pv["protected"]:
+		if structure_card == "siege_strike" or structure_card == "":
+			var dmg := int(pv["strike_damage"])
+			var after := "DESTROYED" if pv["kills"] else "%d HP left" % int(pv["hp_after_strike"])
+			lines.append(["Siege Strike now: %d true damage -> %s" % [dmg, after], Color(1, 0.75, 0.4), 13])
+			if not pv["marked"]:
+				lines.append(["(%d if Marked first)" % int(pv["strike_if_marked"]), UIKit.MUTED, 12])
+			if pv["mark_may_expire"]:
+				lines.append(["Mark may expire before the Strike resolves!", UIKit.HP_RED, 12])
+		if structure_card == "mark_for_siege":
+			lines.append(["Mark lasts %ds - then Siege Strike deals %d" % [int(sim.data.cards["mark_for_siege"]["duration"]), int(pv["strike_if_marked"])], Color(1, 0.75, 0.4), 13])
+		if not pv["knight_alive"]:
+			lines.append(["Knight is dead - Siege Strike unavailable", UIKit.HP_RED, 12])
+	var w := 300.0
+	var h := 19.0 * lines.size() + 12.0
+	var pos := sp + Vector2(30, -h - 10)
+	if pos.y < 230.0:
+		pos.y = sp.y + 26.0   # top band is often covered by tutorial / challenge panels
+	pos.x = clampf(pos.x, 4.0, size.x - w - 4.0)
+	pos.y = clampf(pos.y, 4.0, size.y - h - 4.0)
+	o.draw_style_box(UIKit.box(Color(0.05, 0.06, 0.09, 0.95), UIKit.team_color(s.team), 6, 2), Rect2(pos, Vector2(w, h)))
+	for i in lines.size():
+		UIKit.text(o, pos + Vector2(10, 20 + i * 19), String(lines[i][0]), int(lines[i][2]), lines[i][1], HORIZONTAL_ALIGNMENT_LEFT, w - 16)
 
 
 ## Info card for a highlighted pin: slot, owner, crossing, and only the card info the rules expose.

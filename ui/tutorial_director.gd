@@ -1,5 +1,5 @@
 class_name TutorialDirector
-extends Control
+extends BattleDirector
 ## Optional 5-step tutorial running on top of the real BattleScreen (target: under 3 minutes).
 ##   1 Deploy (PrematchScreen tutorial mode)   2 Set False Crossing on the highlighted crossing
 ##   3 Answer the enemy's Rift Burst with Brace  4 Play 2 -> Draw 1 (shown after the real draw)
@@ -10,6 +10,7 @@ signal retry_requested(stage: int)
 signal skip_requested
 signal play_match_requested
 signal menu_requested
+signal challenge_requested
 
 var bs: BattleScreen
 var sim: RDSim
@@ -19,8 +20,6 @@ var uids: Dictionary = {}
 var knight_uid: int = -1
 var step: String = ""
 var fail_reason: String = ""
-var glow_card_id: String = ""
-var force_highlight := Vector2i(-1, -1)
 
 var _panel: PanelContainer
 var _title: Label
@@ -30,6 +29,7 @@ var _retry_btn: Button
 var _skip_btn: Button
 var _play_btn: Button
 var _menu_btn: Button
+var _challenge_btn: Button
 var _chain_hp := 0.0
 var _chain_shield := 0.0
 var _braced_knight := false
@@ -79,7 +79,8 @@ func _build_panel() -> void:
 	_play_btn = UIKit.button("Play a real match", func(): play_match_requested.emit(), Vector2(220, 40))
 	_menu_btn = UIKit.button("Back to menu", func(): menu_requested.emit(), Vector2(170, 40))
 	_skip_btn = UIKit.button("Skip tutorial", func(): skip_requested.emit(), Vector2(150, 40))
-	for b in [_next_btn, _retry_btn, _play_btn, _menu_btn, _skip_btn]:
+	_challenge_btn = UIKit.button("Try the Challenge", func(): challenge_requested.emit(), Vector2(200, 40))
+	for b in [_next_btn, _retry_btn, _play_btn, _challenge_btn, _menu_btn, _skip_btn]:
 		b.add_theme_font_size_override("font_size", 16)
 		row.add_child(b)
 
@@ -91,6 +92,7 @@ func _show(title: String, body: String, buttons: Array) -> void:
 	_retry_btn.visible = "retry" in buttons
 	_play_btn.visible = "play" in buttons
 	_menu_btn.visible = "menu" in buttons
+	_challenge_btn.visible = "challenge" in buttons
 	_skip_btn.visible = "skip" in buttons
 
 
@@ -135,7 +137,7 @@ func _go(s: String) -> void:
 		"win":
 			_show("TUTORIAL 5/5 - HOW TO WIN",
 				"1) Destroy one enemy Outer Tower to expose their Inner Base, then break the Base.\n2) Or win when the enemy has to draw from an empty deck (Deck Out).",
-				["play", "menu"])
+				["play", "challenge", "menu"])
 		"fail":
 			_show("MISSED THE BRACE", fail_reason + "\nRetry the Chain lesson, or skip the tutorial.", ["retry", "skip"])
 

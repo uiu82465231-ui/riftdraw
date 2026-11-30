@@ -180,3 +180,42 @@ static func backrow_card_label(sim: RDSim, e: Dictionary) -> String:
 	if not e.get("occupied", false):
 		return "-"
 	return sim.data.card_name(e["card_id"]) if e["known"] else "Face-down card"
+
+
+## Deck Out pressure for BOTH sides, from public info (deck counts + draw progress).
+## Returns [[text, color], ...] most important first.
+static func deck_pressure(sim: RDSim, me: int) -> Array:
+	var out: Array = []
+	var mine: Dictionary = sim.cards.draw_risk(me)
+	var theirs: Dictionary = sim.cards.draw_risk(1 - me)
+	var secs := int(ceil(sim.round_time_left()))
+	var en := RDSim.team_name(1 - me)
+	if int(mine["deck"]) == 0 and int(theirs["deck"]) == 0:
+		out.append(["BOTH DECKS EMPTY: next draw (%ds) ends it - more Tower+Base HP wins" % secs, GOLD])
+	elif int(theirs["deck"]) == 0:
+		out.append(["%s DECK EMPTY: %s loses at the next Round draw (%ds)" % [en.to_upper(), en, secs], HP_GREEN])
+		if theirs["next_play_draws"]:
+			out.append(["...or the moment %s plays one more card (Draw %d/2)" % [en, int(theirs["progress"])], HP_GREEN])
+	elif int(mine["deck"]) == 0:
+		out.append(["YOUR DECK IS EMPTY: you lose at the next Round draw (%ds)" % secs, HP_RED])
+	if mine["next_play_loses"]:
+		out.append(["Your next card play forces a draw from your empty deck = DEFEAT", HP_RED])
+	elif mine["next_play_empties"]:
+		out.append(["Your next card play draws your LAST card", GOLD])
+	return out
+
+
+## One short line for the deck widget (next to the round counter).
+static func deck_pressure_short(sim: RDSim, me: int) -> Array:
+	var mine: Dictionary = sim.cards.draw_risk(me)
+	var theirs: Dictionary = sim.cards.draw_risk(1 - me)
+	var en := RDSim.team_name(1 - me).to_upper()
+	if int(mine["deck"]) == 0 and int(theirs["deck"]) == 0:
+		return ["Both empty: HP decides", GOLD]
+	if int(theirs["deck"]) == 0:
+		return ["%s loses at next draw" % en, HP_GREEN]
+	if int(mine["deck"]) == 0:
+		return ["YOU lose at next draw", HP_RED]
+	if mine["next_play_loses"]:
+		return ["Next play = DEFEAT", HP_RED]
+	return []

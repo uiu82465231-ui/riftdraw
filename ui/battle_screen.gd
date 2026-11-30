@@ -47,12 +47,17 @@ var hand_sig: String = ""
 var debug_t: float = 0.0
 var log_count: int = -1
 var response_bar: HudWidgets.ResponseBar
-var tutorial: TutorialDirector = null
+var tutorial: BattleDirector = null   # TutorialDirector / ChallengeDirector
 var _chain_sig: String = ""
+var pressure_label: Label
+var lethal_panel: PanelContainer
+var lethal_label: Label
+var _lethal_sig: String = ""
+var _lethal_until: float = 0.0
 
 
 ## Optional tutorial overlay (TutorialDirector). Tutorial matches never write telemetry history.
-func attach_tutorial(d: TutorialDirector) -> void:
+func attach_tutorial(d: BattleDirector) -> void:
 	tutorial = d
 	saved_telemetry = true
 	add_child(d)
@@ -87,6 +92,12 @@ func _build() -> void:
 		b.position = Vector2(x, 6)
 		add_child(b)
 		x += 50.0
+	pressure_label = UIKit.label("", 16, UIKit.GOLD)
+	pressure_label.position = Vector2(700, 12)
+	pressure_label.size = Vector2(650, 24)
+	pressure_label.clip_text = true
+	pressure_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(pressure_label)
 	var dbg := UIKit.button("Debug (F3)", _toggle_debug, Vector2(110, 32))
 	dbg.position = Vector2(x + 6, 6)
 	add_child(dbg)
@@ -185,6 +196,17 @@ func _build() -> void:
 	response_bar.size = Vector2(1086, 98)
 	response_bar.pass_pressed.connect(_on_pass)
 	add_child(response_bar)
+
+	lethal_panel = PanelContainer.new()
+	lethal_panel.add_theme_stylebox_override("panel", UIKit.box(Color(0.30, 0.04, 0.04, 0.96), UIKit.HP_RED, 10, 3))
+	lethal_panel.position = Vector2(336, 652)
+	lethal_panel.custom_minimum_size = Vector2(1086, 0)
+	lethal_panel.visible = false
+	lethal_panel.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(lethal_panel)
+	lethal_label = UIKit.label("", 16, Color(1, 0.85, 0.8))
+	lethal_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	lethal_panel.add_child(lethal_label)
 
 	# overlays
 	toast_label = UIKit.label("", 18, Color(1, 0.9, 0.6))
@@ -353,8 +375,35 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		paused = not paused
 
 
-func _submit(cmd: Dictionary) -> Dictionary:
+## Deck Out guard: a play / relief that completes Draw Progress 2/2 with an empty deck loses the
+## match on the spot. The first attempt only warns; the same command again within 6s confirms.
+func _guard_lethal(cmd: Dictionary) -> bool:
+	var t := String(cmd.get("type", ""))
+	if t != "play_card" and t != "relief_discard":
+		return false
 	cmd["team"] = ME
+	var risk: Dictionary = sim.cards.draw_risk(ME)
+	if not risk["next_play_loses"]:
+		if risk["next_play_empties"]:
+			toast("This play draws your LAST card - your deck will be empty")
+		return false
+	var sig := str(cmd)
+	var now := Time.get_ticks_msec() / 1000.0
+	if sig == _lethal_sig and now < _lethal_until:
+		_lethal_sig = ""
+		lethal_panel.visible = false
+		return false
+	_lethal_sig = sig
+	_lethal_until = now + 6.0
+	lethal_label.text = "DECK OUT WARNING: this completes Draw Progress 2/2 and forces a draw from your EMPTY deck - you lose immediately.\nRepeat the same action within 6s to confirm, or press Esc to cancel."
+	lethal_panel.visible = true
+	return true
+
+
+func _submit(cmd: Dictionary, lethal_confirmed: bool = false) -> Dictionary:
+	cmd["team"] = ME
+	if not lethal_confirmed and _guard_lethal(cmd):
+		return RDSim.fail("Confirm the Deck Out warning")
 	if tutorial:
 		var why := tutorial.filter_command(cmd)
 		if why != "":
@@ -363,6 +412,8 @@ func _submit(cmd: Dictionary) -> Dictionary:
 	var r := sim.submit(cmd)
 	if not r["ok"]:
 		toast(r["reason"])
+	elif tutorial:
+		tutorial.on_command_ok(cmd)
 	return r
 
 
@@ -387,6 +438,7 @@ func _on_card_clicked(uid: int) -> void:
 	selected_mode = String(def["target"])
 	map_view.target_mode = selected_mode
 	map_view.target_radius = float(def.get("radius", 0))
+	map_view.structure_card = String(def["id"]) if selected_mode == "enemy_structure" else ""
 	enemy_panel.targeting = selected_mode == "enemy_backrow"
 	for hp in hero_panels:
 		hp.targetable = selected_mode == "ally_hero"
@@ -399,9 +451,13 @@ func _on_card_right_clicked(uid: int) -> void:
 
 
 func _cancel_target() -> void:
+	_lethal_sig = ""
+	if lethal_panel:
+		lethal_panel.visible = false
 	selected_uid = -1
 	selected_mode = ""
 	map_view.target_mode = ""
+	map_view.structure_card = ""
 	enemy_panel.targeting = false
 	for hp in hero_panels:
 		hp.targetable = false
@@ -409,8 +465,11 @@ func _cancel_target() -> void:
 
 func _play_selected(target: Dictionary) -> void:
 	var uid := selected_uid
+	var cmd := {"type": "play_card", "uid": uid, "target": target}
+	if _guard_lethal(cmd):
+		return   # keep the selection: clicking the same target again confirms
 	_cancel_target()
-	_submit({"type": "play_card", "uid": uid, "target": target})
+	_submit(cmd, true)
 
 
 func _on_map_click(world: Vector2, button: int) -> void:
@@ -584,6 +643,13 @@ func _refresh(delta: float) -> void:
 		"PAUSED" if paused else "x%d" % int(speed), "   AUTOPILOT" if autopilot != null else ""]
 	discard_label.text = "Played / Discard: %d     Relief: %s" % [me.discard.size(), "available" if sim.cards.relief_available(ME) else ("used" if me.relief_round == sim.round_num else "-")]
 	_refresh_chain_state()
+	var press: Array = UIKit.deck_pressure(sim, ME)
+	pressure_label.text = String(press[0][0]) if not press.is_empty() else ""
+	if not press.is_empty():
+		pressure_label.add_theme_color_override("font_color", press[0][1])
+	if lethal_panel.visible and Time.get_ticks_msec() / 1000.0 > _lethal_until:
+		lethal_panel.visible = false
+		_lethal_sig = ""
 	_refresh_hand()
 	_refresh_chain_controls()
 	_refresh_pin_links()
