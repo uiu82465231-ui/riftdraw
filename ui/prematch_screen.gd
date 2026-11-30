@@ -6,6 +6,7 @@ extends Control
 
 signal confirmed(settings: Dictionary)
 signal tutorial_requested
+signal challenge_requested
 signal skip_requested
 
 const LANES := ["top", "mid", "bot", "jungle"]
@@ -70,6 +71,10 @@ func _ready() -> void:
 		tut.add_theme_font_size_override("font_size", 20)
 		tut.add_theme_stylebox_override("normal", UIKit.box(Color(0.10, 0.28, 0.30), UIKit.TEAL, 10, 2))
 		side.add_child(tut)
+		var ch := UIKit.button("CHALLENGE: BREAK THE LINE  (about 1 min)", func(): challenge_requested.emit(), Vector2(690, 44))
+		ch.add_theme_font_size_override("font_size", 18)
+		ch.add_theme_stylebox_override("normal", UIKit.box(Color(0.30, 0.14, 0.08), Color(1.0, 0.5, 0.3), 10, 2))
+		side.add_child(ch)
 
 	for hid in data.hero_order:
 		side.add_child(_hero_row(hid))

@@ -8,7 +8,7 @@ extends RefCounted
 ##   ?speed=4       battle speed multiplier (1, 2, 4, 8 ... capped at 16)
 ##   ?seed=123      match seed          ?ai=rusher|trapper|counter   Red AI personality
 ##   ?cap=3         chain cap 1+3 (default 1+2)         ?pause=1  full-pause chains
-##   ?tutorial=1    open the tutorial directly
+##   ?tutorial=1    open the tutorial directly        ?challenge=1   open the Challenge directly
 ##
 ## Read-only state hook, refreshed every ~0.5s while a match is on screen:
 ##   window.riftdrawDebug      -> object snapshot (see snapshot())

@@ -20,6 +20,8 @@ func _ready() -> void:
 			"pause_mode": false, "seed": 12345, "autopilot": "--autopilot" in args})
 	elif "--tutorial" in args or str(web.get("tutorial", "0")) in ["1", "true"]:
 		show_tutorial_deploy()
+	elif "--challenge" in args or str(web.get("challenge", "0")) in ["1", "true"]:
+		start_challenge()
 	elif not web_settings.is_empty():
 		_start(web_settings)
 	else:
@@ -45,7 +47,24 @@ func show_prematch() -> void:
 	var p := PrematchScreen.new()
 	p.confirmed.connect(_start)
 	p.tutorial_requested.connect(show_tutorial_deploy)
+	p.challenge_requested.connect(start_challenge)
 	_swap(p)
+
+
+## Challenge "Break the Line": fixed squad, planning phase, two intended plans.
+func start_challenge() -> void:
+	var sc := ChallengeScenario.build()
+	sim = sc["sim"]
+	var b := BattleScreen.new()
+	b.back_to_menu.connect(show_prematch)
+	_swap(b)
+	b.start(sim, false)
+	var d := ChallengeDirector.new()
+	d.setup(b, sc)
+	b.attach_tutorial(d)
+	d.retry_requested.connect(start_challenge)
+	d.menu_requested.connect(show_prematch)
+	d.play_match_requested.connect(func(): _start(normal_settings(RDSim.default_lineup())))
 
 
 func show_tutorial_deploy() -> void:
@@ -73,6 +92,7 @@ func start_tutorial(stage: int) -> void:
 	d.retry_requested.connect(start_tutorial)
 	d.skip_requested.connect(show_prematch)
 	d.menu_requested.connect(show_prematch)
+	d.challenge_requested.connect(start_challenge)
 	d.play_match_requested.connect(func(): _start(normal_settings(tutorial_lineup)))
 
 
