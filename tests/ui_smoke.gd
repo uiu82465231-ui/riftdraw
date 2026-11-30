@@ -483,6 +483,79 @@ func _run() -> void:
 	md.queue_free()
 	await _frames(3)
 
+	# --- Phase 4: result screen -> Rematch / Change Deck / Lineup
+	var mr: Node = load("res://scenes/main.gd").new()
+	root.add_child(mr)
+	await _frames(2)
+	var lu := {"knight": "mid", "vesper": "top", "archer": "bot", "lantern": "jungle"}
+	mr._start({"lineup": lu, "paths": {"knight": 1}, "personality": "rusher", "max_chain_responses": 3,
+		"pause_mode": false, "seed": 777, "seed_fixed": false, "autopilot": false, "deck": "siege", "ai_deck": "crossing"})
+	await _frames(3)
+	var r1: BattleScreen = mr.current
+	await _tick(r1, 40)
+	r1.sim.debug_clear_hand(0)
+	var stale := r1.sim.debug_give_card(0, "brace")
+	await _frames(2)
+	r1._on_card_clicked(stale)
+	r1.lethal_panel.visible = true
+	var bsb := r1.sim.combat.base(0)
+	r1.sim.combat.kill_unit(bsb, 1, -1)
+	await _frames(3)
+	ck(r1.result_panel.visible and r1.result_title.text == "DEFEAT", "result screen leads with the result: %s" % r1.result_title.text)
+	ck(r1.result_reason.text.find("Blue's Inner Base was destroyed") >= 0, "reason under the headline: %s" % r1.result_reason.text)
+	ck(r1.result_summary.text.find("Siege") >= 0 and r1.result_summary.text.find("Crossing Control") >= 0, "summary names both decks")
+	ck(not r1.result_label.visible and r1.result_label.text.find("WHAT THE FAIR AI KNEW") >= 0, "full report is collapsed under Match details")
+	r1.details_btn.emit_signal("pressed")
+	ck(r1.result_label.visible and r1.details_btn.text.ends_with("v"), "Match details expands the report")
+	ck(r1.rematch_btn.visible and r1.change_btn.visible and r1.result_note.text.find("new random seed") >= 0, "Rematch + Change Deck / Lineup offered; note says new seed")
+	ck(not r1.lethal_panel.visible and r1.selected_uid == -1, "no stale selection / Deck Out warning on the result screen")
+	r1.rematch_btn.emit_signal("pressed")
+	r1.rematch_btn.emit_signal("pressed")   # rapid double-click
+	await _frames(4)
+	var r2: BattleScreen = mr.current
+	var screens := 0
+	for c in mr.get_children():
+		if c is BattleScreen and not c.is_queued_for_deletion():
+			screens += 1
+	ck(r2 != r1 and screens == 1, "Rematch starts exactly one new match (double-click safe)")
+	var kn2 := r2.sim.combat.hero_unit(0, "knight")
+	ck(r2.sim.deck_ids == ["siege", "crossing"] and kn2.assignment == "mid" and kn2.path_index == 1 and r2.sim.max_chain_responses == 3
+		and (r2.sim.controllers[1] as RDAI).personality == "rusher", "Rematch keeps decks, lineup, build path, chain cap and bot")
+	ck(r2.sim.seed_value != 777 and r2.sim.phase != "over" and r2.sim.game_time < 1.0 and not r2.result_panel.visible, "Rematch = fresh sim with a new seed (%d)" % r2.sim.seed_value)
+	ck(r2.selected_uid == -1 and not r2.lethal_panel.visible and r2.sim.players[0].hand.size() == int(r2.sim.bal.get("starting_hand", r2.sim.players[0].hand.size())), "nothing carried over from the last match")
+	# both decks out on the same draw -> real verdict
+	r2.sim.players[0].deck.clear()
+	r2.sim.players[1].deck.clear()
+	r2.sim.debug_advance(r2.sim.round_time_left() + 0.2)
+	await _frames(3)
+	ck(r2.result_panel.visible and r2.sim.end_reason.begins_with("deck_out_both"), "simultaneous Deck Out ends the match (%s)" % r2.sim.end_reason)
+	var want := "DRAW" if r2.sim.winner == 2 else ("VICTORY" if r2.sim.winner == 0 else "DEFEAT")
+	ck(r2.result_title.text == want and r2.result_reason.text.find("Tower + Base HP") >= 0, "verdict: %s - %s" % [r2.result_title.text, r2.result_reason.text])
+	r2.change_btn.emit_signal("pressed")
+	await _frames(3)
+	var pp: PrematchScreen = mr.current
+	ck(pp is PrematchScreen and pp.deck_id == "siege" and pp.lineup["knight"] == "mid" and pp.paths["knight"] == 1, "Change Deck / Lineup reopens Deploy with deck, lineup and path filled in")
+	ck(String(pp._ai_deck_ids[pp.ai_deck_opt.selected]) == "crossing" and pp.ai_opt.selected == 1 and pp.cap_opt.selected == 1, "Advanced options carried over (bot deck, personality, cap)")
+	pp.choose_deck("crossing")
+	pp._confirm()
+	await _frames(4)
+	var r3: BattleScreen = mr.current
+	ck(r3 is BattleScreen and r3.sim.deck_ids == ["crossing", "crossing"] and r3.sim.combat.hero_unit(0, "knight").assignment == "mid", "restart with the new deck from the same lineup")
+	# fixed seed survives Rematch and the note says so
+	mr._start({"lineup": lu, "paths": {}, "personality": "counter", "max_chain_responses": 2, "pause_mode": false,
+		"seed": 4242, "seed_fixed": true, "autopilot": false, "deck": "crossing"})
+	await _frames(3)
+	var r4: BattleScreen = mr.current
+	r4.sim.end_match(0, "base_destroyed")
+	await _frames(3)
+	ck(r4.result_note.text.find("fixed seed 4242") >= 0, "note says the fixed seed is kept")
+	r4.rematch_btn.emit_signal("pressed")
+	await _frames(4)
+	ck((mr.current as BattleScreen).sim.seed_value == 4242 and (mr.current as BattleScreen).sim.deck_ids == ["crossing", "legacy"], "fixed seed kept on Rematch")
+	ck(errs.count == 0, "no script errors in the result / rematch flow" + ("" if errs.count == 0 else ": " + errs.last))
+	mr.queue_free()
+	await _frames(3)
+
 	# --- autopilot match through the HUD at 4x
 	var sim2 := RDSim.new(RDData.load_default(), {"seed": 11})
 	sim2.controllers[1] = RDAI.new(1, "trapper", sim2.data, 12)

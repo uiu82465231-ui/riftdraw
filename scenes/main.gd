@@ -5,6 +5,7 @@ extends Node
 var current: Control
 var sim: RDSim
 var tutorial_lineup: Dictionary = {}
+var last_settings: Dictionary = {}   # the last normal match (Rematch / Change Deck / Lineup)
 
 
 func _ready() -> void:
@@ -17,7 +18,7 @@ func _ready() -> void:
 	var web_settings := WebHooks.settings_from_params(web)
 	if "--quickstart" in args:
 		_start({"lineup": RDSim.default_lineup(), "paths": {}, "personality": "counter", "max_chain_responses": 2,
-			"pause_mode": false, "seed": 12345, "autopilot": "--autopilot" in args})
+			"pause_mode": false, "seed": 12345, "seed_fixed": true, "autopilot": "--autopilot" in args})
 	elif "--tutorial" in args or str(web.get("tutorial", "0")) in ["1", "true"]:
 		show_tutorial_deploy()
 	elif "--challenge" in args or str(web.get("challenge", "0")) in ["1", "true"]:
@@ -43,8 +44,10 @@ func _swap(c: Control) -> void:
 	add_child(c)
 
 
-func show_prematch() -> void:
+## prefill = last match settings for Change Deck / Lineup; Menu always opens a fresh Deploy screen.
+func show_prematch(prefill: Dictionary = {}) -> void:
 	var p := PrematchScreen.new()
+	p.prefill = prefill.duplicate(true)
 	p.confirmed.connect(_start)
 	p.tutorial_requested.connect(show_tutorial_deploy)
 	p.challenge_requested.connect(start_challenge)
@@ -99,10 +102,25 @@ func start_tutorial(stage: int) -> void:
 ## Fresh default settings for a normal match (never inherits tutorial pause mode, seed or bot).
 static func normal_settings(lineup: Dictionary) -> Dictionary:
 	return {"lineup": lineup.duplicate(), "paths": {}, "personality": "counter", "max_chain_responses": 2,
-		"pause_mode": false, "seed": randi_range(1, 99999), "autopilot": false}
+		"pause_mode": false, "seed": randi_range(1, 99999), "seed_fixed": false, "autopilot": false}
 
 
-func _start(settings: Dictionary) -> void:
+## Same deck, lineup, build paths and bot options, fresh sim. New seed unless it was fixed.
+func rematch() -> void:
+	if last_settings.is_empty():
+		show_prematch()
+		return
+	var s := last_settings.duplicate(true)
+	if not bool(s.get("seed_fixed", false)):
+		var old := int(s["seed"])
+		while int(s["seed"]) == old:
+			s["seed"] = randi_range(1, 99999)
+	_start(s)
+
+
+func _start(p_settings: Dictionary) -> void:
+	var settings := p_settings.duplicate(true)
+	last_settings = settings
 	var data := RDData.load_default()
 	# No "deck" in the settings (old links, --quickstart, Autopilot, Tutorial -> match) = legacy deck.
 	sim = RDSim.new(data, {
@@ -116,7 +134,10 @@ func _start(settings: Dictionary) -> void:
 	if not r["ok"]:
 		push_error(r["reason"])
 	var b := BattleScreen.new()
-	b.back_to_menu.connect(show_prematch)
+	b.match_settings = settings
+	b.back_to_menu.connect(func(): if current == b: show_prematch())
+	b.rematch_requested.connect(func(): if current == b: rematch())
+	b.change_setup_requested.connect(func(): if current == b: show_prematch(last_settings))
 	_swap(b)
 	b.start(sim, bool(settings["autopilot"]))
 	var args := OS.get_cmdline_user_args()

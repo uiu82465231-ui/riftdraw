@@ -131,3 +131,46 @@ func test_replay_new_deck_and_legacy_setups() -> void:
 	var rb := RDSim.replay(old_setup, b.command_log, 1600)
 	eq(rb.state_hash(), b.state_hash(), "old replay without decks still replays (legacy deck)")
 	check(a.state_hash() != b.state_hash(), "different decks -> different match")
+
+
+# ------------------------------------------------------------------ end-of-match states (harness)
+
+func test_base_kill_ends_with_winner_and_reason() -> void:
+	var sim := make_sim({"decks": ["siege", "crossing"]})
+	var tw := sim.combat.tower(1, "mid")
+	sim.combat.apply_damage(tw, tw.hp + 10000.0, 0, -1, 0.0, true)
+	check(not tw.alive and sim.combat.base_vulnerable(1), "Red Mid tower down -> Red base exposed")
+	var bs := sim.combat.base(1)
+	sim.combat.apply_damage(bs, bs.hp + 10000.0, 0, -1, 0.0, true)
+	eq(sim.phase, "over", "match over")
+	eq([sim.winner, sim.end_reason], [0, "base_destroyed"], "Blue wins by base kill")
+	check(PostMatch.reason_text(sim).find("Red's Inner Base was destroyed") >= 0, "reason names the base: %s" % PostMatch.reason_text(sim))
+	eq(PostMatch.headline(sim, 0), "VICTORY", "headline for Blue")
+
+
+func test_single_deck_out_loses() -> void:
+	var sim := make_sim()
+	sim.players[1].deck.clear()
+	sim.debug_advance(sim.round_time_left() + 0.2)
+	eq([sim.winner, sim.end_reason], [0, "deck_out"], "Red draws from an empty deck at the Round draw -> Blue wins")
+	eq(PostMatch.headline(sim, 0), "VICTORY", "")
+
+
+func test_both_decks_out_draw_or_tiebreak() -> void:
+	var sim := make_sim()
+	sim.players[0].deck.clear()
+	sim.players[1].deck.clear()
+	sim.debug_advance(sim.round_time_left() + 0.2)
+	eq([sim.winner, sim.end_reason], [2, "deck_out_both"], "equal Tower + Base HP -> real draw")
+	eq(PostMatch.headline(sim, 0), "DRAW", "headline DRAW")
+	check(PostMatch.reason_text(sim).find("equal") >= 0, "reason explains the tie: %s" % PostMatch.reason_text(sim))
+	var s2 := make_sim()
+	var tw := s2.combat.tower(1, "top")
+	s2.combat.apply_damage(tw, 300.0, 0, -1, 0.0, true)
+	s2.players[0].deck.clear()
+	s2.players[1].deck.clear()
+	s2.debug_advance(s2.round_time_left() + 0.2)
+	eq([s2.winner, s2.end_reason], [0, "deck_out_both_tiebreak"], "Blue has more Tower + Base HP -> Blue wins the tiebreak")
+	var rt := PostMatch.reason_text(s2)
+	check(rt.find("Blue wins on Tower + Base HP") >= 0 and rt.find("Blue %d vs Red %d" % [int(round(s2.combat.structure_hp_total(0))), int(round(s2.combat.structure_hp_total(1)))]) >= 0, "tiebreak reason shows both HP totals: %s" % rt)
+	eq(PostMatch.headline(s2, 1), "DEFEAT", "Red sees DEFEAT")

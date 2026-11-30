@@ -4,6 +4,8 @@ extends Control
 ## into sim.submit() commands. Contains no game rules.
 
 signal back_to_menu
+signal rematch_requested
+signal change_setup_requested
 
 const ME := 0
 const ENEMY := 1
@@ -37,7 +39,19 @@ var respawn_panel: PanelContainer
 var respawn_label: Label
 var respawn_uid: int = -1
 var result_panel: PanelContainer
-var result_label: RichTextLabel
+var result_label: RichTextLabel   # full post-match report (collapsed under "Match details")
+var result_title: Label
+var result_reason: Label
+var result_summary: Label
+var result_note: Label
+var rematch_btn: Button
+var change_btn: Button
+var result_menu_btn: Button
+var details_btn: Button
+## Settings this normal match was started with (empty for Tutorial / Challenge / tests):
+## enables Rematch and Change Deck / Lineup on the result screen.
+var match_settings: Dictionary = {}
+var _post_choice_made: bool = false
 var debug_panel: PanelContainer
 var debug_label: Label
 var debug_card_opt: OptionButton
@@ -252,15 +266,46 @@ func _build() -> void:
 	result_panel.visible = false
 	add_child(result_panel)
 	var resv := VBoxContainer.new()
+	resv.add_theme_constant_override("separation", 10)
 	result_panel.add_child(resv)
+	result_title = UIKit.label("", 56, UIKit.GOLD)
+	result_title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	resv.add_child(result_title)
+	result_reason = UIKit.label("", 22, UIKit.TEXT)
+	result_reason.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	result_reason.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	result_reason.custom_minimum_size = Vector2(1220, 0)
+	resv.add_child(result_reason)
+	result_summary = UIKit.label("", 15, UIKit.MUTED)
+	result_summary.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	resv.add_child(result_summary)
+	var brow := HBoxContainer.new()
+	brow.alignment = BoxContainer.ALIGNMENT_CENTER
+	brow.add_theme_constant_override("separation", 18)
+	resv.add_child(brow)
+	rematch_btn = UIKit.button("REMATCH", func(): _post_choice(rematch_requested), Vector2(340, 64))
+	rematch_btn.add_theme_font_size_override("font_size", 26)
+	rematch_btn.add_theme_stylebox_override("normal", UIKit.box(Color(0.45, 0.25, 0.12), UIKit.GOLD, 10, 2))
+	brow.add_child(rematch_btn)
+	change_btn = UIKit.button("CHANGE DECK / LINEUP", func(): _post_choice(change_setup_requested), Vector2(340, 64))
+	change_btn.add_theme_font_size_override("font_size", 20)
+	brow.add_child(change_btn)
+	result_menu_btn = UIKit.button("MENU", func(): _post_choice(back_to_menu), Vector2(180, 64))
+	result_menu_btn.add_theme_font_size_override("font_size", 20)
+	brow.add_child(result_menu_btn)
+	result_note = UIKit.label("", 13, UIKit.MUTED)
+	result_note.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	resv.add_child(result_note)
+	details_btn = UIKit.button("Match details  >", _toggle_details, Vector2(0, 34))
+	resv.add_child(details_btn)
 	result_label = RichTextLabel.new()
 	result_label.bbcode_enabled = true
 	result_label.scroll_active = true
-	result_label.custom_minimum_size = Vector2(1220, 700)
+	result_label.custom_minimum_size = Vector2(1220, 500)
 	result_label.add_theme_font_size_override("normal_font_size", 14)
 	result_label.add_theme_font_size_override("bold_font_size", 14)
+	result_label.visible = false
 	resv.add_child(result_label)
-	resv.add_child(UIKit.button("Play Again", func(): back_to_menu.emit(), Vector2(0, 44)))
 
 	_build_debug()
 
@@ -629,8 +674,38 @@ func _show_result() -> void:
 		var s := sim.telemetry.summary(sim)
 		s["human"] = autopilot == null
 		RDTelemetry.append_history(s)
+	result_title.text = PostMatch.headline(sim, ME)
+	result_title.add_theme_color_override("font_color", PostMatch.headline_color(sim, ME))
+	result_reason.text = PostMatch.reason_text(sim)
+	result_summary.text = PostMatch.summary_line(sim)
 	result_label.text = PostMatch.build(sim, ME)
+	result_label.visible = false
+	details_btn.text = "Match details  >"
+	var normal := not match_settings.is_empty() and tutorial == null
+	rematch_btn.visible = normal
+	change_btn.visible = normal
+	if normal:
+		var fixed := bool(match_settings.get("seed_fixed", false))
+		result_note.text = "Rematch = same deck, lineup, build paths and bot options with %s.   Change Deck / Lineup = back to Deploy with these choices filled in." % (
+			"the same fixed seed %d" % int(match_settings.get("seed", 0)) if fixed else "a new random seed")
+	else:
+		result_note.text = ""
+	lethal_panel.visible = false
+	_cancel_target()
 	result_panel.visible = true
+
+
+func _toggle_details() -> void:
+	result_label.visible = not result_label.visible
+	details_btn.text = "Match details  v" if result_label.visible else "Match details  >"
+
+
+## Result-screen buttons fire once: a rapid double-click never starts two matches.
+func _post_choice(sig: Signal) -> void:
+	if _post_choice_made:
+		return
+	_post_choice_made = true
+	sig.emit()
 
 
 # ================================================================== refresh

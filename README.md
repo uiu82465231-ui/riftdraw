@@ -67,6 +67,8 @@ cd D:\Projects\riftdraw\build\web; python -m http.server 8765   # then open http
 
 **Browser-agent hooks (web only):** URL query parameters `?autopilot=1` (AI-vs-AI, skips Deploy),
 `?quickstart=1` (you play Blue), `?speed=4`, `?seed=123`, `?ai=rusher|trapper|counter`, `?cap=3`, `?pause=1`.
+With `?quickstart`/`?autopilot`, `?deck=siege|crossing` and `?aideck=siege|crossing` pick deck presets
+(without them those links keep the legacy Standard deck, as before).
 `window.riftdrawDebug` (frozen object) and `window.riftdrawDebugJSON` (string) refresh every ~0.5s with match time,
 round, tower/base HP, hero levels, deck/hand counts, chain state and telemetry. Example:
 `http://localhost:8765/?autopilot=1&speed=4`.
@@ -125,9 +127,23 @@ test re-feeds the log into a fresh sim and gets an identical state hash (groundw
 - **Boss buff (40s):** heroes +15% damage; creeps +15% vs structures; +15% CDR (`data/waves.json` → `boss.buff`).
 - **Simultaneous Deck Out:** higher total structure HP wins; exact tie = draw.
 
+## Deck presets and the match loop
+
+The Deploy screen offers two 24-card presets built from the existing cards: **Siege** (Mark for Siege /
+Siege Strike / Backrow Breaker) and **Crossing Control** (False Crossing / Snare Decoy / Backrow Breaker).
+The bot deck is under Advanced (default: legacy Standard deck). Deck ids are part of the match setup
+(`RDSim.match_setup()` / `RDSim.replay()`); setups without `decks` (old links, replays, Tutorial,
+Challenge, Autopilot, `--quickstart`) use the legacy deck, so old seeds replay identically. The AI's
+public view carries the opponent's preset counts only (never order, hand or face-down ids).
+
+The result screen leads with VICTORY / DEFEAT / DRAW and the reason, then offers **Rematch** (same deck,
+lineup, build paths and bot options; new random seed unless the seed was fixed in Advanced or the URL)
+and **Change Deck / Lineup** (back to Deploy with everything filled in). The full report sits under
+*Match details*.
+
 ## Post-Match Reveal
 
-When a match ends the result screen shows the win reason, match stats, the Fair AI's knowledge log
+Under *Match details* the result screen shows the win reason, match stats, the Fair AI's knowledge log
 (for each key trap / Breaker / bridge / chain decision: the public facts and odds it used, and what it chose),
 then both hands and Backrows face-up plus the ground-truth history of every hidden card.
 A unit test asserts that log entries about face-down pins never name the hidden card.

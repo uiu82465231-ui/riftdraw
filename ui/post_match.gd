@@ -9,24 +9,44 @@ const MAX_TRUTH_LINES := 10
 
 static func reason_text(sim: RDSim) -> String:
 	var loser := 1 - sim.winner if sim.winner < 2 else -1
+	var hb := int(round(sim.combat.structure_hp_total(0)))
+	var hr := int(round(sim.combat.structure_hp_total(1)))
 	match sim.end_reason:
 		"base_destroyed":
 			return "%s's Inner Base was destroyed" % RDSim.team_name(loser)
 		"deck_out":
 			return "%s had to draw from an empty deck (Deck Out)" % RDSim.team_name(loser)
 		"deck_out_both":
-			return "Both players decked out on the same draw with equal structure HP"
+			return "Both decks ran out on the same draw and Tower + Base HP was equal (%d each) - no winner" % hb
 		"deck_out_both_tiebreak":
-			return "Both players decked out on the same draw - more structure HP wins"
+			return "Both decks ran out on the same draw - %s wins on Tower + Base HP (Blue %d vs Red %d)" % [RDSim.team_name(sim.winner), hb, hr]
 		"time_cap":
 			return "Time cap reached"
 	return sim.end_reason
 
 
+static func headline(sim: RDSim, me: int) -> String:
+	return "DRAW" if sim.winner == 2 else ("VICTORY" if sim.winner == me else "DEFEAT")
+
+
+static func headline_color(sim: RDSim, me: int) -> Color:
+	return Color("#cfd3dc") if sim.winner == 2 else (Color("#ffcc4d") if sim.winner == me else Color("#ff7a6e"))
+
+
+## One short line under the result: time, towers, structure HP and both decks.
+static func summary_line(sim: RDSim) -> String:
+	var s := sim.telemetry.summary(sim)
+	return "%s   -   Towers destroyed  Blue %d / Red %d   -   Tower + Base HP  Blue %d / Red %d\nDecks  Blue %s (%d left)   /   Red %s (%d left)" % [
+		RDSim.fmt_time(float(s["duration"])), int(s["towers_destroyed"][0]), int(s["towers_destroyed"][1]),
+		int(round(sim.combat.structure_hp_total(0))), int(round(sim.combat.structure_hp_total(1))),
+		sim.data.deck_name(String(sim.deck_ids[0])), sim.players[0].deck.size(),
+		sim.data.deck_name(String(sim.deck_ids[1])), sim.players[1].deck.size()]
+
+
 static func build(sim: RDSim, me: int) -> String:
 	var s := sim.telemetry.summary(sim)
-	var head := "DRAW" if sim.winner == 2 else ("VICTORY" if sim.winner == me else "DEFEAT")
-	var col := "#ffcc4d" if sim.winner == me else ("#cfd3dc" if sim.winner == 2 else "#ff7a6e")
+	var head := headline(sim, me)
+	var col := "#" + headline_color(sim, me).to_html(false)
 	var t: Array = []
 	t.append("[font_size=30][color=%s]%s[/color][/font_size]   [font_size=18]%s[/font_size]" % [col, head, reason_text(sim)])
 	t.append("")
