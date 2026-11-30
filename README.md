@@ -8,7 +8,7 @@ LIFO Chain, 45s Round Draw + "Play 2 → Draw 1", Deck Out clock, Lv.1–10 auto
 ```powershell
 # open in the editor
 & "D:\Godot_v4.7.2-stable_win64.exe\Godot_v4.7.2-stable_win64.exe" --path D:\Projects\riftdraw -e
-# play directly (Deploy screen)
+# play (Main Menu -> Play / Tutorial / Break the Line)
 & "D:\Godot_v4.7.2-stable_win64.exe\Godot_v4.7.2-stable_win64.exe" --path D:\Projects\riftdraw
 # skip the Deploy screen (default lineup) / watch AI vs AI
 & "D:\Godot_v4.7.2-stable_win64.exe\Godot_v4.7.2-stable_win64.exe" --path D:\Projects\riftdraw -- --quickstart
@@ -20,7 +20,7 @@ LIFO Chain, 45s Round Draw + "Play 2 → Draw 1", Deck Out clock, Lv.1–10 auto
 ```powershell
 $G = "D:\Godot_v4.7.2-stable_win64.exe\Godot_v4.7.2-stable_win64_console.exe"
 & $G --headless --path D:\Projects\riftdraw --import                          # first time only (class cache)
-& $G --headless --path D:\Projects\riftdraw -s res://tests/run_tests.gd       # 45 core unit tests
+& $G --headless --path D:\Projects\riftdraw -s res://tests/run_tests.gd       # core unit tests
 & $G --headless --path D:\Projects\riftdraw -s res://tests/ui_smoke.gd        # UI flows + full HUD match
 & $G --headless --path D:\Projects\riftdraw -s res://tests/autoplay.gd -- --matches 6 --caps 2,3 --reveal   # AI-vs-AI cap comparison
 ```
@@ -126,6 +126,25 @@ test re-feeds the log into a fresh sim and gets an identical state hash (groundw
 - **Inner Base** is invulnerable until at least one of its Outer Towers falls.
 - **Boss buff (40s):** heroes +15% damage; creeps +15% vs structures; +15% CDR (`data/waves.json` → `boss.buff`).
 - **Simultaneous Deck Out:** higher total structure HP wins; exact tie = draw.
+
+## Presentation (Phase 5)
+
+- **Main Menu** (`ui/main_menu.gd`): live 3D AI-vs-AI backdrop, Play / Tutorial / Break the Line,
+  team crests (Blue = round ward, Red = spiked crest: shape + colour), Sound toggle. Direct links
+  (`?tutorial`, `?challenge`, `?quickstart`, `?autopilot`, `--quickstart`) skip it.
+- **Art** (`assets/`, sources in `assets/CREDITS.md`): original SVG art for all 9 cards, hero
+  portraits rendered from the same model scenes as the battlefield, reworked hero silhouettes.
+  Card frames show a type badge (shape + colour + label); hover a card for the full text.
+- **Match feedback** (`ui/match_feedback.gd`, fed only from sim events): Chain cards called out on
+  the map, a "Resolving L2 of 3" strip that replays the Chain in real LIFO order with each link's
+  effect and sound, trap Set / trigger, Breaker shatter (before vs after activation), Brace shield
+  bubble, root ring, tower-down + Inner Base exposed. Effects are capped and per-match, so Retry /
+  Rematch / Menu start clean. Presentation never submits commands or touches the Chain clock (a UI
+  smoke test checks a HUD match ends with the same state hash as the headless match).
+- **Sound** (`ui/sfx.gd`, `assets/sfx/*.wav` from `tools/make_sfx.py`): pooled voices, per-sound
+  rate limit, persisted mute (menu + in-match button). Browsers start audio after the first click.
+- Dev tools: `tools/shot_screens.gd` (1280x720 captures: menu, deploy, battle, chain_demo,
+  tower_down, result), `tools/render_portraits.gd`, `tools/build_models.gd`, `tools/make_sfx.py`.
 
 ## Deck presets and the match loop
 
