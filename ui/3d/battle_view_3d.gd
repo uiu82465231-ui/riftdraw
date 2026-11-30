@@ -58,6 +58,8 @@ var tutorial_hero_uid: int = -1
 ## Structure preview: the tower/base under the mouse, and which siege card is being aimed (if any).
 var hover_structure_uid: int = -1
 var structure_card: String = ""
+## Title-screen backdrop: slow orbit, no camera keys, no overlay text.
+var showcase: bool = false
 
 
 func _ready() -> void:
@@ -424,7 +426,12 @@ func _process(delta: float) -> void:
 	if not _fitted and size.x > 100.0:
 		_fitted = true
 		_fit_camera()
-	if has_focus() or get_viewport().gui_get_focus_owner() == null:
+	if showcase:
+		cam_yaw += 0.035 * delta
+		cam_dist = default_dist * 0.66
+		cam_target = Vector3(0.0, 0.0, 0.6)
+		_apply_camera()
+	elif has_focus() or get_viewport().gui_get_focus_owner() == null:
 		_camera_input(delta)
 	_sync_units(delta)
 	_sync_pins()
@@ -435,6 +442,14 @@ func _process(delta: float) -> void:
 		if float(fx[i]["t"]) >= float(fx[i]["ttl"]):
 			fx.remove_at(i)
 	overlay.queue_redraw()
+
+
+## Drop every unit model (used when the backdrop swaps to a fresh sim).
+func reset_units() -> void:
+	for uid in units.keys():
+		(units[uid]["holder"] as Node3D).queue_free()
+	units.clear()
+	fx.clear()
 
 
 func _scene_for(u: RDUnit) -> PackedScene:
@@ -783,7 +798,7 @@ func _pool(pool: Array, want: Array, fill: bool) -> void:
 # ================================================================== 2D overlay (projected bars / labels)
 
 func _draw_overlay() -> void:
-	if sim == null or cam == null:
+	if sim == null or cam == null or showcase:
 		return
 	var o := overlay
 	var t := sim.game_time

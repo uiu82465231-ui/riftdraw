@@ -1,5 +1,6 @@
 extends Node
-## App shell: Start/Deploy -> Battle, or Tutorial (Deploy step -> scripted lessons) -> normal match.
+## App shell: Main Menu -> Deploy -> Battle, Tutorial (Deploy step -> scripted lessons) or Challenge.
+## Direct links (?tutorial, ?challenge, ?quickstart, ?autopilot / --quickstart) skip the menu.
 ## Tutorial settings live only in the tutorial's own RDSim; normal matches always start from fresh settings.
 
 var current: Control
@@ -26,7 +27,7 @@ func _ready() -> void:
 	elif not web_settings.is_empty():
 		_start(web_settings)
 	else:
-		show_prematch()
+		show_main_menu()
 
 
 func _shot_later(path: String, seconds: float) -> void:
@@ -40,8 +41,17 @@ func _shot_later(path: String, seconds: float) -> void:
 func _swap(c: Control) -> void:
 	if current:
 		current.queue_free()
+	Sfx.stop_all()   # nothing from the previous screen keeps ringing (Retry / Rematch / Menu)
 	current = c
 	add_child(c)
+
+
+func show_main_menu() -> void:
+	var m := MainMenu.new()
+	m.play_requested.connect(func(): show_prematch())
+	m.tutorial_requested.connect(show_tutorial_deploy)
+	m.challenge_requested.connect(start_challenge)
+	_swap(m)
 
 
 ## prefill = last match settings for Change Deck / Lineup; Menu always opens a fresh Deploy screen.
@@ -51,6 +61,7 @@ func show_prematch(prefill: Dictionary = {}) -> void:
 	p.confirmed.connect(_start)
 	p.tutorial_requested.connect(show_tutorial_deploy)
 	p.challenge_requested.connect(start_challenge)
+	p.back_requested.connect(func(): if current == p: show_main_menu())
 	_swap(p)
 
 
@@ -59,14 +70,14 @@ func start_challenge() -> void:
 	var sc := ChallengeScenario.build()
 	sim = sc["sim"]
 	var b := BattleScreen.new()
-	b.back_to_menu.connect(show_prematch)
+	b.back_to_menu.connect(func(): if current == b: show_main_menu())
 	_swap(b)
 	b.start(sim, false)
 	var d := ChallengeDirector.new()
 	d.setup(b, sc)
 	b.attach_tutorial(d)
-	d.retry_requested.connect(start_challenge)
-	d.menu_requested.connect(show_prematch)
+	d.retry_requested.connect(func(): if current == b: start_challenge())
+	d.menu_requested.connect(func(): if current == b: show_main_menu())
 	d.play_match_requested.connect(func(): _start(normal_settings(RDSim.default_lineup())))
 
 
@@ -77,6 +88,7 @@ func show_tutorial_deploy() -> void:
 		tutorial_lineup = s["lineup"]
 		start_tutorial(TutorialScenario.STAGE_TRAP))
 	p.skip_requested.connect(show_prematch)
+	p.back_requested.connect(func(): if current == p: show_main_menu())
 	_swap(p)
 
 
@@ -86,7 +98,7 @@ func start_tutorial(stage: int) -> void:
 	var sc := TutorialScenario.build(tutorial_lineup, stage)
 	sim = sc["sim"]
 	var b := BattleScreen.new()
-	b.back_to_menu.connect(show_prematch)
+	b.back_to_menu.connect(func(): if current == b: show_main_menu())
 	_swap(b)
 	b.start(sim, false)
 	var d := TutorialDirector.new()
@@ -94,7 +106,7 @@ func start_tutorial(stage: int) -> void:
 	b.attach_tutorial(d)
 	d.retry_requested.connect(start_tutorial)
 	d.skip_requested.connect(show_prematch)
-	d.menu_requested.connect(show_prematch)
+	d.menu_requested.connect(func(): if current == b: show_main_menu())
 	d.challenge_requested.connect(start_challenge)
 	d.play_match_requested.connect(func(): _start(normal_settings(tutorial_lineup)))
 
@@ -135,7 +147,7 @@ func _start(p_settings: Dictionary) -> void:
 		push_error(r["reason"])
 	var b := BattleScreen.new()
 	b.match_settings = settings
-	b.back_to_menu.connect(func(): if current == b: show_prematch())
+	b.back_to_menu.connect(func(): if current == b: show_main_menu())
 	b.rematch_requested.connect(func(): if current == b: rematch())
 	b.change_setup_requested.connect(func(): if current == b: show_prematch(last_settings))
 	_swap(b)

@@ -11,6 +11,7 @@ signal confirmed(settings: Dictionary)
 signal tutorial_requested
 signal challenge_requested
 signal skip_requested
+signal back_requested
 
 const LANES := ["top", "mid", "bot", "jungle"]
 
@@ -53,21 +54,23 @@ func _ready() -> void:
 			lineup[hid] = String(prefill["lineup"][hid])
 		for hid in prefill.get("paths", {}):
 			paths[hid] = int(prefill["paths"][hid])
-		deck_id = data.resolve_deck_id(String(prefill.get("deck", deck_id)))
-	if not deck_id in data.selectable_decks():
+		# Back from a legacy (Standard) match: keep Standard as the current deck - it is shown as a
+		# third card only in this case, and Confirm keeps using it until the player picks a preset.
+		deck_id = data.resolve_deck_id(String(prefill.get("deck", data.default_deck)))
+	if prefill.is_empty() and not deck_id in data.selectable_decks():
 		deck_id = String(data.selectable_decks()[0])
 	var bg := ColorRect.new()
 	bg.color = UIKit.BG
 	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
 	add_child(bg)
 
-	var title := UIKit.label("RIFTDRAW  -  TUTORIAL 1/5: DEPLOY" if tutorial_mode else "RIFTDRAW  -  DEPLOY HEROES", 34, UIKit.GOLD)
-	title.position = Vector2(40, 18)
+	var title := UIKit.label("RIFTDRAW  -  TUTORIAL 1/5: DEPLOY" if tutorial_mode else "RIFTDRAW  -  DEPLOY HEROES", 36, UIKit.COPPER_LIGHT)
+	title.position = Vector2(40, 14)
 	add_child(title)
 	var sub_text := "Pick a lane for the Tower-Shield Knight (Tank), then press Confirm Lineup. The other heroes use recommended lanes." if tutorial_mode \
-		else "Pick a lane for each hero, then Confirm Lineup. New here? Start the 3-minute Tutorial."
-	var sub := UIKit.label(sub_text, 17, UIKit.TEAL if tutorial_mode else UIKit.MUTED)
-	sub.position = Vector2(42, 66)
+		else "Choose your deck under the map and a lane for each hero, then Confirm."
+	var sub := UIKit.label(sub_text, 19, UIKit.TEAL)
+	sub.position = Vector2(42, 62)
 	add_child(sub)
 
 	map_view = MapView.new()
@@ -75,7 +78,7 @@ func _ready() -> void:
 	map_view.preview_lineup = lineup
 	map_view.show_zones = false
 	map_view.position = Vector2(40, 100)
-	map_view.size = Vector2(1120, 700)
+	map_view.size = Vector2(1120, 628)
 	map_view.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(map_view)
 
@@ -85,15 +88,10 @@ func _ready() -> void:
 	side.add_theme_constant_override("separation", 8)
 	add_child(side)
 
-	if not tutorial_mode:
-		var tut := UIKit.button("TUTORIAL  (about 3 min)", func(): tutorial_requested.emit(), Vector2(690, 52))
-		tut.add_theme_font_size_override("font_size", 20)
-		tut.add_theme_stylebox_override("normal", UIKit.box(Color(0.10, 0.28, 0.30), UIKit.TEAL, 10, 2))
-		side.add_child(tut)
-		var ch := UIKit.button("CHALLENGE: BREAK THE LINE  (about 1 min)", func(): challenge_requested.emit(), Vector2(690, 44))
-		ch.add_theme_font_size_override("font_size", 18)
-		ch.add_theme_stylebox_override("normal", UIKit.box(Color(0.30, 0.14, 0.08), Color(1.0, 0.5, 0.3), 10, 2))
-		side.add_child(ch)
+	# Tutorial / Challenge live on the Main Menu now; Back returns there.
+	var back := UIKit.button("<  Back to menu", func(): back_requested.emit(), Vector2(690, 44))
+	back.add_theme_font_size_override("font_size", 19)
+	side.add_child(back)
 
 	for hid in data.hero_order:
 		side.add_child(_hero_row(hid))
@@ -114,9 +112,9 @@ func _ready() -> void:
 		side.add_child(skip)
 	_update_confirm()
 
-	var rules := UIKit.label("Win: destroy one enemy Outer Tower to expose their Inner Base, then break it - or win when the enemy must draw from an empty deck.\nEvery 45s both players draw 1. Every 2 cards you play draw 1 more. Max hand 7.", 14, UIKit.MUTED)
+	var rules := UIKit.label("Win: break one enemy Outer Tower to expose their Inner Base, then destroy it - or win when the enemy must draw from an empty deck.\nEvery 45s both players draw 1. Every 2 cards you play draw 1 more. Max hand 7.", 15, UIKit.MUTED)
 	rules.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	rules.position = Vector2(40, 808)
+	rules.position = Vector2(40, 734)
 	rules.size = Vector2(1120, 44)
 	add_child(rules)
 	if not tutorial_mode:
@@ -126,11 +124,14 @@ func _ready() -> void:
 
 ## Two preset cards under the map: name, play style, key cards and the rest of the 24-card list.
 func _build_deck_picker() -> void:
-	var head := UIKit.label("YOUR DECK  -  pick one (%d cards each)" % data.deck_size, 17, UIKit.GOLD)
-	head.position = Vector2(40, 852)
+	var head := UIKit.label("YOUR DECK  -  pick one (%d cards each)" % data.deck_size, 20, UIKit.GOLD)
+	head.position = Vector2(40, 784)
 	add_child(head)
 	var group := ButtonGroup.new()
-	var ids: Array = data.selectable_decks()
+	var ids: Array = data.selectable_decks().duplicate()
+	if not deck_id in ids:
+		ids.append(deck_id)   # Standard (legacy), only when coming back from a legacy match
+	var compact := ids.size() > 2
 	var w := (1120.0 - 16.0 * (ids.size() - 1)) / float(ids.size())
 	for i in ids.size():
 		var did := String(ids[i])
@@ -139,8 +140,8 @@ func _build_deck_picker() -> void:
 		b.toggle_mode = true
 		b.button_group = group
 		b.focus_mode = Control.FOCUS_NONE
-		b.position = Vector2(40 + i * (w + 16), 880)
-		b.size = Vector2(w, 156)
+		b.position = Vector2(40 + i * (w + 16), 818)
+		b.size = Vector2(w, 250)
 		b.add_theme_stylebox_override("normal", UIKit.box(UIKit.PANEL, UIKit.BORDER, 10, 1))
 		b.add_theme_stylebox_override("hover", UIKit.box(UIKit.PANEL_LIGHT, UIKit.TEAL, 10, 2))
 		b.add_theme_stylebox_override("pressed", UIKit.box(Color(0.30, 0.22, 0.10), UIKit.GOLD, 10, 3))
@@ -149,7 +150,7 @@ func _build_deck_picker() -> void:
 		b.pressed.connect(func(): choose_deck(did))
 		var v := VBoxContainer.new()
 		v.position = Vector2(14, 8)
-		v.size = Vector2(w - 28, 140)
+		v.size = Vector2(w - 28, 234)
 		v.add_theme_constant_override("separation", 2)
 		v.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		b.add_child(v)
@@ -157,8 +158,8 @@ func _build_deck_picker() -> void:
 		var total := 0
 		for cid in counts:
 			total += int(counts[cid])
-		v.add_child(UIKit.label("%s   (%d cards)" % [String(d["name"]), total], 21, UIKit.GOLD))
-		var style := UIKit.label(String(d.get("style", "")), 14, UIKit.TEXT)
+		v.add_child(UIKit.label("%s   (%d cards)" % [String(d["name"]), total], 24 if compact else 27, UIKit.GOLD))
+		var style := UIKit.label(String(d.get("style", "")), 16 if compact else 18, UIKit.TEXT)
 		style.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		style.custom_minimum_size = Vector2(w - 28, 0)
 		v.add_child(style)
@@ -166,12 +167,15 @@ func _build_deck_picker() -> void:
 		var keys: Array = []
 		for cid in key_ids:
 			keys.append("%s x%d" % [data.card_name(cid), int(counts.get(cid, 0))])
-		v.add_child(UIKit.label("Key cards: " + ", ".join(keys), 14, UIKit.TEAL))
+		var kl := UIKit.label(("Key: " if compact else "Key cards: ") + ", ".join(keys), 16 if compact else 18, UIKit.TEAL)
+		kl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+		kl.custom_minimum_size = Vector2(w - 28, 0)
+		v.add_child(kl)
 		var rest: Array = []
 		for cid in data.card_order:
 			if int(counts[cid]) > 0 and not cid in key_ids:
 				rest.append("%s %d" % [data.card_name(cid), int(counts[cid])])
-		var rl := UIKit.label("Also: " + ", ".join(rest), 12, UIKit.MUTED)
+		var rl := UIKit.label("Also: " + ", ".join(rest), 14 if compact else 15, UIKit.MUTED)
 		rl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 		rl.custom_minimum_size = Vector2(w - 28, 0)
 		v.add_child(rl)
@@ -257,8 +261,9 @@ func _hero_row(hid: String) -> Control:
 	var h := HBoxContainer.new()
 	h.add_theme_constant_override("separation", 6)
 	v.add_child(h)
-	var name := UIKit.label("%s  (%s)%s" % [d["name"], d["role"], "  - recommended" if locked else ""], 16, Color(String(d["color"])).lightened(0.3))
-	name.custom_minimum_size = Vector2(290, 0)
+	var name := UIKit.label("%s  (%s)%s" % [d["name"], d["role"], "  - rec." if locked else ""], 19, Color(String(d["color"])).lightened(0.3))
+	name.custom_minimum_size = Vector2(318, 0)
+	name.clip_text = true
 	h.add_child(name)
 	var group := ButtonGroup.new()
 	lane_buttons[hid] = []
@@ -268,7 +273,8 @@ func _hero_row(hid: String) -> Control:
 		b.toggle_mode = true
 		b.button_group = group
 		b.focus_mode = Control.FOCUS_NONE
-		b.custom_minimum_size = Vector2(86, 30)
+		b.custom_minimum_size = Vector2(86, 38)
+		b.add_theme_font_size_override("font_size", 17)
 		b.button_pressed = lineup[hid] == ln
 		b.disabled = locked
 		b.pressed.connect(func(): lineup[hid] = ln; map_view.queue_redraw(); _update_confirm())
@@ -291,7 +297,7 @@ func _hero_row(hid: String) -> Control:
 	opt.item_selected.connect(func(i): paths[hid] = i; _update_path_label(hid))
 	_update_path_label(hid)
 	var sk: Array = d["skills"]
-	v.add_child(UIKit.label("S1 %s (Lv.1)   S2 %s (Lv.6)" % [sk[0]["name"], sk[1]["name"]], 12, UIKit.MUTED))
+	v.add_child(UIKit.label("S1 %s (Lv.1)   S2 %s (Lv.6)" % [sk[0]["name"], sk[1]["name"]], 15, UIKit.MUTED))
 	return pc
 
 

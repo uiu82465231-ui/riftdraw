@@ -18,6 +18,8 @@ const HP_RED := Color(0.95, 0.35, 0.30)
 const EXP := Color(0.45, 0.62, 1.0)
 const SHIELD := Color(0.95, 0.95, 1.0)
 const PURPLE := Color(0.70, 0.45, 1.0)
+const COPPER := Color(0.72, 0.42, 0.22)
+const COPPER_LIGHT := Color(0.95, 0.66, 0.38)
 
 
 static func font() -> Font:
@@ -30,6 +32,25 @@ static func team_color(t: int) -> Color:
 	if t == 1:
 		return RED
 	return NEUTRAL
+
+
+## Team crest: shape AND color tell the sides apart (colour-blind safe).
+## Blue = round ward (circle + inner ring), Red = spiked crest (downward triangle with a notch).
+static func draw_team_symbol(ci: CanvasItem, c: Vector2, team: int, r: float) -> void:
+	var col := team_color(team)
+	if team == 0:
+		ci.draw_circle(c, r, Color(0.04, 0.06, 0.10, 0.9))
+		ci.draw_arc(c, r, 0, TAU, 32, col, maxf(2.0, r * 0.16))
+		ci.draw_arc(c, r * 0.52, 0, TAU, 24, col.lightened(0.3), maxf(1.5, r * 0.12))
+		ci.draw_circle(c, r * 0.18, col.lightened(0.4))
+	else:
+		var pts := PackedVector2Array([c + Vector2(-r, -r * 0.8), c + Vector2(-r * 0.25, -r * 0.8), c + Vector2(0, -r * 0.35),
+			c + Vector2(r * 0.25, -r * 0.8), c + Vector2(r, -r * 0.8), c + Vector2(0, r)])
+		ci.draw_colored_polygon(pts, Color(0.10, 0.04, 0.04, 0.9))
+		var closed := pts.duplicate()
+		closed.append(pts[0])
+		ci.draw_polyline(closed, col, maxf(2.0, r * 0.16))
+		ci.draw_colored_polygon(PackedVector2Array([c + Vector2(-r * 0.35, -r * 0.2), c + Vector2(r * 0.35, -r * 0.2), c + Vector2(0, r * 0.45)]), col.lightened(0.2))
 
 
 static func card_color(type: String) -> Color:

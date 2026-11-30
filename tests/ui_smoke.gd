@@ -271,8 +271,8 @@ func _run() -> void:
 	var m: Node = main_script.new()
 	root.add_child(m)
 	await _frames(3)
-	ck(m.current is PrematchScreen and not m.current.tutorial_mode, "start screen = Deploy with a Tutorial entry")
-	m.show_tutorial_deploy()
+	ck(m.current is MainMenu, "start screen = Main Menu")
+	(m.current as MainMenu).tutorial_btn.emit_signal("pressed")
 	await _frames(3)
 	var tp: PrematchScreen = m.current
 	ck(tp.tutorial_mode and tp.confirm_btn.disabled, "tutorial 1/5: Confirm waits for the Knight's lane")
@@ -446,7 +446,7 @@ func _run() -> void:
 	ck(cd.result == "timeout" and cd._title.text == "OUT OF TIME", "Top without the siege combo runs out of time (fail panel with Retry)")
 	cd._menu_btn.emit_signal("pressed")
 	await _frames(3)
-	ck(mc.current is PrematchScreen, "leaving the challenge returns to the start screen")
+	ck(mc.current is MainMenu, "leaving the challenge returns to the Main Menu")
 	ck(errs.count == 0, "no script errors in Phase 3 flows" + ("" if errs.count == 0 else ": " + errs.last))
 	mc.queue_free()
 	await _frames(3)
@@ -454,6 +454,22 @@ func _run() -> void:
 	# --- Phase 4: deck presets on the Deploy screen
 	var md: Node = load("res://scenes/main.gd").new()
 	root.add_child(md)
+	await _frames(3)
+	var mm: MainMenu = md.current
+	mm.play_btn.emit_signal("pressed")
+	mm.play_btn.emit_signal("pressed")   # double-click on the menu
+	await _frames(3)
+	ck(md.current is PrematchScreen and md.current != mm, "Main Menu Play opens Deploy (once)")
+	(md.current as PrematchScreen).back_requested.emit()
+	await _frames(3)
+	ck(md.current is MainMenu, "Deploy Back returns to the Main Menu")
+	(md.current as MainMenu).challenge_btn.emit_signal("pressed")
+	await _frames(3)
+	ck(md.current is BattleScreen and (md.current as BattleScreen).tutorial is ChallengeDirector, "Main Menu Break the Line opens the Challenge")
+	(md.current as BattleScreen).back_to_menu.emit()
+	await _frames(3)
+	ck(md.current is MainMenu, "in-battle Menu returns to the Main Menu")
+	(md.current as MainMenu).play_btn.emit_signal("pressed")
 	await _frames(3)
 	var dp: PrematchScreen = md.current
 	ck(dp.deck_buttons.size() == 2 and dp.deck_buttons.has("siege") and dp.deck_buttons.has("crossing"), "Deploy shows the Siege and Crossing Control presets")
@@ -555,6 +571,47 @@ func _run() -> void:
 	ck((mr.current as BattleScreen).sim.seed_value == 4242 and (mr.current as BattleScreen).sim.deck_ids == ["crossing", "legacy"], "fixed seed kept on Rematch")
 	ck(errs.count == 0, "no script errors in the result / rematch flow" + ("" if errs.count == 0 else ": " + errs.last))
 	mr.queue_free()
+	await _frames(3)
+
+	# --- Phase 5: legacy (Standard) deck survives Change Deck / Lineup
+	var ml: Node = load("res://scenes/main.gd").new()
+	root.add_child(ml)
+	await _frames(2)
+	ml._start(ml.normal_settings(RDSim.default_lineup()))   # e.g. "Play a real match" after the Tutorial: legacy deck
+	await _frames(3)
+	var lb: BattleScreen = ml.current
+	ck(lb.sim.deck_ids[0] == "legacy", "match after Tutorial runs on Standard (legacy)")
+	lb.sim.end_match(1, "base_destroyed")
+	await _frames(3)
+	lb.change_btn.emit_signal("pressed")
+	await _frames(3)
+	var lp: PrematchScreen = ml.current
+	ck(lp.deck_id == "legacy" and lp.deck_buttons.has("legacy") and (lp.deck_buttons["legacy"] as Button).button_pressed, "Change Deck / Lineup after a legacy match shows Standard as the current deck")
+	ck(lp.confirm_btn.text.find("Standard") >= 0, "Confirm names the Standard deck: %s" % lp.confirm_btn.text)
+	lp._confirm()
+	await _frames(3)
+	ck((ml.current as BattleScreen).sim.deck_ids[0] == "legacy", "Confirm keeps using Standard")
+	(ml.current as BattleScreen).sim.end_match(0, "base_destroyed")
+	await _frames(3)
+	(ml.current as BattleScreen).change_btn.emit_signal("pressed")
+	await _frames(3)
+	lp = ml.current
+	lp.choose_deck("crossing")
+	lp.choose_lane("knight", "bot")
+	lp._confirm()
+	await _frames(3)
+	var lb2: BattleScreen = ml.current
+	ck(lb2.sim.deck_ids[0] == "crossing" and lb2.sim.combat.hero_unit(0, "knight").assignment == "bot", "picking Crossing Control + a new lane switches away from Standard")
+	lb2.sim.end_match(0, "base_destroyed")
+	await _frames(3)
+	lb2.change_btn.emit_signal("pressed")
+	await _frames(3)
+	ck((ml.current as PrematchScreen).deck_id == "crossing" and not (ml.current as PrematchScreen).deck_buttons.has("legacy"), "after a preset match Standard is not offered")
+	ml.show_prematch()
+	await _frames(3)
+	ck((ml.current as PrematchScreen).deck_id == "siege" and not (ml.current as PrematchScreen).deck_buttons.has("legacy"), "a fresh Deploy still defaults to Siege")
+	ck(errs.count == 0, "no script errors in the menu / legacy flows" + ("" if errs.count == 0 else ": " + errs.last))
+	ml.queue_free()
 	await _frames(3)
 
 	# --- autopilot match through the HUD at 4x
