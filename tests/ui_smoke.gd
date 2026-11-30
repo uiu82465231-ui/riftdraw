@@ -531,6 +531,7 @@ func _run() -> void:
 	ck(r2.result_panel.visible and r2.sim.end_reason.begins_with("deck_out_both"), "simultaneous Deck Out ends the match (%s)" % r2.sim.end_reason)
 	var want := "DRAW" if r2.sim.winner == 2 else ("VICTORY" if r2.sim.winner == 0 else "DEFEAT")
 	ck(r2.result_title.text == want and r2.result_reason.text.find("Tower + Base HP") >= 0, "verdict: %s - %s" % [r2.result_title.text, r2.result_reason.text])
+	ck(r2.pressure_label.text == "" and UIKit.deck_pressure_short(r2.sim, 0).is_empty(), "no stale Deck Out warning after the match ended: '%s'" % r2.pressure_label.text)
 	r2.change_btn.emit_signal("pressed")
 	await _frames(3)
 	var pp: PrematchScreen = mr.current

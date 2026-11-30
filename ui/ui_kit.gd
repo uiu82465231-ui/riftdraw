@@ -203,6 +203,8 @@ static func backrow_card_label(sim: RDSim, e: Dictionary) -> String:
 ## Returns [[text, color], ...] most important first.
 static func deck_pressure(sim: RDSim, me: int) -> Array:
 	var out: Array = []
+	if sim.phase == "over":
+		return out   # the result screen says how it ended; no stale "next draw" warnings
 	var mine: Dictionary = sim.cards.draw_risk(me)
 	var theirs: Dictionary = sim.cards.draw_risk(1 - me)
 	var secs := int(ceil(sim.round_time_left()))
@@ -224,6 +226,8 @@ static func deck_pressure(sim: RDSim, me: int) -> Array:
 
 ## One short line for the deck widget (next to the round counter).
 static func deck_pressure_short(sim: RDSim, me: int) -> Array:
+	if sim.phase == "over":
+		return []
 	var mine: Dictionary = sim.cards.draw_risk(me)
 	var theirs: Dictionary = sim.cards.draw_risk(1 - me)
 	var en := RDSim.team_name(1 - me).to_upper()
