@@ -360,13 +360,13 @@ func _open_chain(link: Dictionary) -> void:
 	chain = [link]
 	chain_id += 1
 	sim.telemetry.chains_opened += 1
-	sim.emit_ev("chain_open", {"chain_id": chain_id})
+	sim.emit_ev("chain_open", {"chain_id": chain_id, "owner": int(link["owner"]), "card": link["card_id"]})
 	_after_link_added(link)
 
 
 func _add_link(link: Dictionary) -> void:
 	chain.append(link)
-	sim.emit_ev("chain_link", {"chain_id": chain_id, "link": chain.size()})
+	sim.emit_ev("chain_link", {"chain_id": chain_id, "link": chain.size(), "owner": int(link["owner"]), "card": link["card_id"]})
 	_after_link_added(link)
 
 
@@ -564,6 +564,7 @@ func _resolve_link(l: Dictionary, idx: int) -> void:
 	var owner := int(l["owner"])
 	var t: float = sim.game_time
 	var text := ""
+	var fx_units: Array = []
 	match String(l["card_id"]):
 		"rift_burst":
 			var ves: RDUnit = sim.combat.hero_unit(owner, "vesper")
@@ -582,12 +583,14 @@ func _resolve_link(l: Dictionary, idx: int) -> void:
 				text = "NEGATED - target is Anchored"
 			else:
 				sim.combat.teleport_back(u, float(def["distance"]))
+				fx_units.append(u.uid)
 				text = "teleports %s" % data.hero_name(u.def_id)
 		"anchor_sigil":
 			var u: RDUnit = sim.unit_by_id.get(int(l["target"]["hero"]), null)
 			if u != null and u.alive:
 				u.root_until = maxf(u.root_until, t + float(def["root"]))
 				u.anchored_until = maxf(u.anchored_until, t + float(def["root"]))
+				fx_units.append(u.uid)
 				text = "roots + anchors %s" % data.hero_name(u.def_id)
 			else:
 				text = "fizzles"
@@ -597,6 +600,7 @@ func _resolve_link(l: Dictionary, idx: int) -> void:
 				var amt := float(def["shield"]) + float(def["shield_per_level"]) * u.level
 				sim.combat.add_shield(u, amt, float(def["duration"]))
 				l["amount"] = amt
+				fx_units.append(u.uid)
 				text = "shields %s for %d" % [data.hero_name(u.def_id), int(amt)]
 			else:
 				text = "fizzles"
@@ -606,6 +610,7 @@ func _resolve_link(l: Dictionary, idx: int) -> void:
 			var s: RDUnit = sim.unit_by_id.get(int(l["target"]["unit"]), null)
 			if s != null and s.alive:
 				s.marked_until = t + float(def["duration"])
+				fx_units.append(s.uid)
 				text = "marks the %s" % s.kind
 			else:
 				text = "fizzles"
@@ -615,6 +620,8 @@ func _resolve_link(l: Dictionary, idx: int) -> void:
 				var marked := s.marked_until > t
 				var ks: RDUnit = sim.combat.hero_unit(owner, "knight")
 				var dealt: float = sim.combat.apply_damage(s, siege_strike_raw(s), owner, ks.uid if ks else -1, 0.0, true)
+				fx_units.append(s.uid)
+				l["amount"] = dealt
 				text = "deals %d%s" % [int(dealt), " (MARKED)" if marked else ""]
 			else:
 				text = "fizzles"
@@ -622,6 +629,7 @@ func _resolve_link(l: Dictionary, idx: int) -> void:
 			var h := enemy_hero_in_zone(owner, int(l["bridge"]), 1.0, int(l["target"].get("hero", -1)))
 			if h != null:
 				h.root_until = maxf(h.root_until, t + float(def["root"]))
+				fx_units.append(h.uid)
 				text = "roots %s" % data.hero_name(h.def_id)
 			else:
 				text = "no enemy hero on the crossing"
@@ -631,6 +639,7 @@ func _resolve_link(l: Dictionary, idx: int) -> void:
 				sim.combat.apply_damage(h, float(def["damage"]), owner, -1, 0.0, true)
 				h.slow_until = t + float(def["slow_duration"])
 				h.slow_amt = float(def["slow"])
+				fx_units.append(h.uid)
 			text = "chips + slows %d hero(es)" % hs.size()
 	if l["kind"] == "trap":
 		_finish_trap(owner, l)
@@ -639,8 +648,12 @@ func _resolve_link(l: Dictionary, idx: int) -> void:
 	var line := "L%d %s: %s" % [idx, data.card_name(l["card_id"]), text]
 	resolution_log.append(line)
 	sim.log_msg("  resolve " + line)
+	if String(l["card_id"]) == "rift_burst":
+		fx_units = (l.get("hits", []) as Array).duplicate()
 	sim.emit_ev("link_resolved", {"link": idx, "card": l["card_id"], "owner": owner, "text": text, "target": l["target"],
-		"hits": (l.get("hits", []) as Array).duplicate(), "amount": float(l.get("amount", 0.0))})
+		"hits": (l.get("hits", []) as Array).duplicate(), "amount": float(l.get("amount", 0.0)),
+		"units": fx_units, "negated": bool(l.get("negated", false)) or text.begins_with("fizzles") or text.begins_with("no enemy"),
+		"bridge": int(l.get("bridge", -1)), "destroyed": l.get("destroyed", {})})
 
 
 ## Siege Strike raw damage against a structure as it stands right now (x marked_mult if Marked).
@@ -692,6 +705,7 @@ func _resolve_breaker(l: Dictionary) -> String:
 		return "fizzles (slot already empty)"
 	ep.backrow[slot] = null
 	ep.discard.append(tr["id"])
+	l["destroyed"] = {"team": tt, "slot": slot, "bridge": int(tr["bridge"]), "state": String(tr["state"])}
 	if tr["state"] == "set":
 		sim.telemetry.traps_destroyed_untriggered += 1
 		sim.reveal("%s Breaker destroyed %s's face-down %s (slot %d) before it triggered" % [sim.team_name(int(l["owner"])), sim.team_name(tt), data.card_name(tr["id"]), slot + 1])

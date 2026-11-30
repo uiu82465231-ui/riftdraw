@@ -67,6 +67,8 @@ var pressure_label: Label
 var lethal_panel: PanelContainer
 var lethal_label: Label
 var card_preview: CardView.CardPreview
+var feedback: MatchFeedback
+var sound_btn: Button
 var _hover_card_uid: int = -1
 var _lethal_sig: String = ""
 var _lethal_until: float = 0.0
@@ -120,6 +122,10 @@ func _build() -> void:
 	var menu := UIKit.button("Menu", func(): back_to_menu.emit(), Vector2(80, 32))
 	menu.position = Vector2(x + 124, 6)
 	add_child(menu)
+	sound_btn = UIKit.button("", _toggle_sound, Vector2(110, 32))
+	sound_btn.position = Vector2(x + 210, 6)
+	add_child(sound_btn)
+	_update_sound_btn()
 
 	# map
 	map_view = BattleView3D.new()
@@ -129,6 +135,15 @@ func _build() -> void:
 	map_view.size = Vector2(1252, 783)
 	map_view.world_clicked.connect(_on_map_click)
 	add_child(map_view)
+	feedback = MatchFeedback.new()
+	feedback.sim = sim
+	feedback.view = map_view
+	feedback.me = ME
+	feedback.banner_cb = banner
+	feedback.position = Vector2(342, 100)
+	feedback.size = Vector2(500, 72)
+	feedback.visible = false
+	add_child(feedback)
 
 	# hero panels
 	for i in sim.combat.heroes[ME].size():
@@ -239,9 +254,11 @@ func _build() -> void:
 	toast_label.add_theme_color_override("font_outline_color", Color.BLACK)
 	toast_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(toast_label)
-	banner_label = UIKit.label("", 34, Color.WHITE)
-	banner_label.position = Vector2(334, 330)
-	banner_label.size = Vector2(1252, 60)
+	# thin strip at the top edge of the map: never over the towers, bridges or the hand
+	banner_label = UIKit.label("", 26, Color.WHITE)
+	banner_label.position = Vector2(334, 50)
+	banner_label.size = Vector2(1252, 44)
+	banner_label.add_theme_stylebox_override("normal", UIKit.box(Color(0.02, 0.03, 0.05, 0.72), Color(0, 0, 0, 0), 0, 0))
 	banner_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	banner_label.add_theme_constant_override("outline_size", 10)
 	banner_label.add_theme_color_override("font_outline_color", Color.BLACK)
@@ -393,6 +410,15 @@ func _toggle_debug() -> void:
 
 func _toggle_cap() -> void:
 	sim.max_chain_responses = 3 if sim.max_chain_responses == 2 else 2
+
+
+func _toggle_sound() -> void:
+	Sfx.set_muted(not Sfx.muted)
+	_update_sound_btn()
+
+
+func _update_sound_btn() -> void:
+	sound_btn.text = "Sound OFF" if Sfx.muted else "Sound ON"
 
 
 func _toggle_autopilot() -> void:
@@ -621,17 +647,11 @@ func _drain_events() -> void:
 	for e in evs:
 		if tutorial:
 			tutorial.on_event(e)
+		feedback.on_event(e)   # sounds, map effects, Resolving strip (presentation only)
 		match String(e["type"]):
-			"link_resolved":
-				map_view.add_fx(_event_pos(e), "%s: %s" % [sim.data.card_name(e["card"]), e["text"]], UIKit.team_color(int(e["owner"])).lightened(0.3), 2.0, 15)
-				if e["card"] == "rift_burst":
-					map_view.add_fx(e["target"]["pos"], "", Color(1, 0.6, 0.2), 0.8, 0, "ring", float(sim.data.cards["rift_burst"]["radius"]))
 			"chain_resolved":
 				chain_view.last_log = e["log"]
 			"trap_triggered":
-				var tr = sim.players[int(e["team"])].backrow[int(e["slot"])]
-				var pos: Vector2 = sim.map.bridges[int(tr["bridge"])]["pos"] if tr != null else Vector2(800, 500)
-				map_view.add_fx(pos, "", Color(1, 0.9, 0.3), 1.0, 0, "ring", 90.0)
 				banner("TRAP! %s" % sim.data.card_name(e["card"]), Color(1, 0.9, 0.4))
 			"chain_open":
 				if not sim.pause_mode:
@@ -665,7 +685,8 @@ func _drain_events() -> void:
 			"boss_killed":
 				banner("%s TAKES THE BOSS BUFF (%ds)" % [RDSim.team_name(int(e["team"])).to_upper(), int(sim.data.waves["boss"]["buff"]["duration"])], UIKit.team_color(int(e["team"])))
 			"tower_destroyed":
-				banner("%s %s TOWER DESTROYED" % [RDSim.team_name(int(e["team"])).to_upper(), String(e["lane"]).to_upper()], UIKit.team_color(1 - int(e["team"])))
+				var exposed := "  -  INNER BASE NOW ATTACKABLE" if sim.combat.base_vulnerable(int(e["team"])) else ""
+				banner("%s %s TOWER DESTROYED%s" % [RDSim.team_name(int(e["team"])).to_upper(), String(e["lane"]).to_upper(), exposed], UIKit.team_color(1 - int(e["team"])))
 			"deck_out":
 				banner("%s DECKED OUT!" % RDSim.team_name(int(e["team"])).to_upper(), UIKit.HP_RED)
 			"respawned":

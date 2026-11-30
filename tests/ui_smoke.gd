@@ -538,6 +538,7 @@ func _run() -> void:
 	ck(r2.sim.deck_ids == ["siege", "crossing"] and kn2.assignment == "mid" and kn2.path_index == 1 and r2.sim.max_chain_responses == 3
 		and (r2.sim.controllers[1] as RDAI).personality == "rusher", "Rematch keeps decks, lineup, build path, chain cap and bot")
 	ck(r2.sim.seed_value != 777 and r2.sim.phase != "over" and r2.sim.game_time < 1.0 and not r2.result_panel.visible, "Rematch = fresh sim with a new seed (%d)" % r2.sim.seed_value)
+	ck(not r2.feedback.busy() and r2.map_view.fx.is_empty() and r2.map_view.active_bursts == 0 and not r2.banner_label.visible, "Rematch starts with no leftover effects, strip or banner")
 	ck(r2.selected_uid == -1 and not r2.lethal_panel.visible and r2.sim.players[0].hand.size() == int(r2.sim.bal.get("starting_hand", r2.sim.players[0].hand.size())), "nothing carried over from the last match")
 	# both decks out on the same draw -> real verdict
 	r2.sim.players[0].deck.clear()
@@ -629,6 +630,123 @@ func _run() -> void:
 	ml.queue_free()
 	await _frames(3)
 
+	# --- Phase 5: match feedback from sim events (Chain order, traps, Breaker, towers, caps, mute)
+	var fs := RDSim.new(RDData.load_default(), {"seed": 7, "spawn_waves": false, "spawn_jungle": false, "spawn_boss": false})
+	fs.quick_deploy()
+	fs.debug_advance(14.0)
+	var fb := BattleScreen.new()
+	root.add_child(fb)
+	fb.start(fs, false)
+	await _frames(3)
+	var fd: MatchFeedback = fb.feedback
+	fs.debug_clear_hand(0)
+	fs.debug_clear_hand(1)
+	var fkn := fs.combat.hero_unit(0, "knight")
+	var frb := fs.debug_give_card(1, "rift_burst")
+	var fbr := fs.debug_give_card(0, "brace")
+	Sfx.played.clear()
+	fs.submit({"type": "play_card", "team": 1, "uid": frb, "target": {"pos": fkn.pos}})
+	fs.submit({"type": "play_card", "team": 0, "uid": fbr, "target": {"hero": fkn.uid}})
+	var fg := 0
+	while fs.cards.chain_active() and fg < 300:
+		fs.step()
+		fg += 1
+	fd.shown.clear()
+	await _frames(2)
+	ck(fd.busy() and String(fd.current.get("card", "")) == "brace" and int(fd.current["link"]) == 2, "Resolving strip starts with L2 Brace (LIFO)")
+	var tick0 := fs.tick
+	await _tick(fb, 10)
+	ck(fs.tick > tick0, "the sim keeps running while the strip replays the Chain (no command / clock delay)")
+	fd._process(MatchFeedback.STEP + 0.05)
+	fd._process(0.01)
+	ck(fd.shown == ["L2 brace", "L1 rift_burst"], "links highlighted in real resolve order: %s" % str(fd.shown))
+	var fx_txt := ""
+	for f in fb.map_view.fx:
+		fx_txt += String(f["text"]) + " | "
+	ck(fx_txt.find("SHIELD") >= 0 and fx_txt.find("HIT") >= 0, "Brace shield and Rift Burst hits shown on the map: " + fx_txt.left(160))
+	ck("chain_open" in Sfx.played and "chain_link" in Sfx.played and "card_play" in Sfx.played and "brace" in Sfx.played, "Chain sounds fired: %s" % str(Sfx.played))
+	fd._process(MatchFeedback.HOLD + 0.1)
+	fd._process(0.01)
+	ck(not fd.busy() and not fd.visible, "strip clears after the last link")
+	# enemy Sets a card: pin + sound, no card name anywhere (anti-tell)
+	fb.map_view.fx.clear()
+	var fcard := fs.debug_give_card(1, "false_crossing")
+	var rset: Dictionary = fs.submit({"type": "play_card", "team": 1, "uid": fcard, "target": {"bridge": 2}})
+	await _frames(2)
+	fx_txt = ""
+	for f in fb.map_view.fx:
+		fx_txt += String(f["text"]) + " | "
+	ck(rset["ok"] and "trap_set" in Sfx.played and fx_txt.find("False Crossing") < 0 and fb.toast_label.text.find("False Crossing") < 0 and fb.banner_label.text.find("False Crossing") < 0,
+		"enemy Set: sound + pin pulse, the hidden card is never named (%s)" % fb.toast_label.text)
+	# Breaker destroys the face-down card before it triggers
+	var fslot := -1
+	for i in fs.players[1].backrow.size():
+		if fs.players[1].backrow[i] != null:
+			fslot = i
+	var fbb := fs.debug_give_card(0, "backrow_breaker")
+	fs.submit({"type": "play_card", "team": 0, "uid": fbb, "target": {"slot": fslot}})
+	fg = 0
+	while fs.cards.chain_active() and fg < 300:
+		fs.step()
+		fg += 1
+	await _frames(2)
+	fd._process(MatchFeedback.STEP + 0.05)
+	fx_txt = ""
+	for f in fb.map_view.fx:
+		fx_txt += String(f["text"]) + " | "
+	ck(fx_txt.find("SET CARD DESTROYED") >= 0 and "breaker" in Sfx.played and fs.players[1].backrow[fslot] == null, "Breaker vs a Set card: shatter + 'SET CARD DESTROYED' (not a trap trigger)")
+	fd._process(MatchFeedback.HOLD + 0.1)
+	# Breaker answers an ACTIVATED trap: card destroyed, its effect still resolves
+	var hk := fs.debug_place_hero(0, "knight", "mid", fs.map.length("mid") * 0.5)
+	var aslot := fs.debug_set_trap(1, "false_crossing", 2, fs.game_time - 20.0, fs.round_num - 1)
+	fg = 0
+	while not fs.cards.chain_active() and fg < 100:
+		fs.step()
+		fg += 1
+	await _frames(2)
+	ck(fs.cards.chain_active() and "trap_trigger" in Sfx.played, "hero steps on the live trap -> trap sound + pillar on the crossing")
+	var fbb2 := fs.debug_give_card(0, "backrow_breaker")
+	var rbb: Dictionary = fs.submit({"type": "play_card", "team": 0, "uid": fbb2, "target": {"slot": aslot}})
+	fg = 0
+	while fs.cards.chain_active() and fg < 300:
+		fs.step()
+		fg += 1
+	fd.shown.clear()
+	fb.map_view.fx.clear()
+	await _frames(2)
+	fd._process(MatchFeedback.STEP + 0.05)
+	fd._process(0.01)
+	fx_txt = ""
+	for f in fb.map_view.fx:
+		fx_txt += String(f["text"]) + " | "
+	ck(rbb["ok"] and fd.shown == ["L2 backrow_breaker", "L1 false_crossing"] and fx_txt.find("CARD DESTROYED - its effect still resolves") >= 0 and fx_txt.find("ROOTED") >= 0,
+		"Breaker after activation: 'effect still resolves', then the root lands (%s / %s)" % [str(fd.shown), fx_txt.left(140)])
+	ck(hk.root_until > fs.game_time, "and the knight really is rooted (Destroy != Negate)")
+	fd._process(MatchFeedback.HOLD + 0.1)
+	# a tower falls -> sound, shake, banner names tower + lane and the Base opening
+	var rt := fs.combat.tower(1, "top")
+	fs.combat.apply_damage(rt, rt.hp + 9999.0, 0, -1, 0.0, true)
+	await _frames(2)
+	ck(fb.banner_label.text.find("RED TOP TOWER DESTROYED") >= 0 and fb.banner_label.text.find("INNER BASE NOW ATTACKABLE") >= 0, "banner: %s" % fb.banner_label.text)
+	fx_txt = ""
+	for f in fb.map_view.fx:
+		fx_txt += String(f["text"]) + " | "
+	ck("tower_break" in Sfx.played and "base_open" in Sfx.played and fx_txt.find("INNER BASE EXPOSED") >= 0, "tower + base-open sounds and the base marker fire when the rule changes")
+	# bursts at 4x never pile up
+	for i in 40:
+		fd.on_event({"type": "link_resolved", "link": 1, "card": "brace", "owner": 0, "text": "x", "target": {}, "units": [], "negated": false})
+		fb.map_view.add_fx(Vector2(500, 500), "spam %d" % i, Color.WHITE)
+	ck(fd.queue.size() <= MatchFeedback.MAX_QUEUE and fb.map_view.fx.size() <= BattleView3D.MAX_TEXT_FX, "effect queues are capped (%d strip, %d text)" % [fd.queue.size(), fb.map_view.fx.size()])
+	# mute is real
+	var was_muted := Sfx.muted
+	fb._toggle_sound()
+	ck(Sfx.muted != was_muted and AudioServer.is_bus_mute(0) == Sfx.muted and fb.sound_btn.text == ("Sound OFF" if Sfx.muted else "Sound ON"), "Sound button mutes / unmutes the master bus")
+	fb._toggle_sound()
+	ck(Sfx.muted == was_muted, "sound setting restored")
+	ck(errs.count == 0, "no script errors in the match feedback flows" + ("" if errs.count == 0 else ": " + errs.last))
+	fb.queue_free()
+	await _frames(3)
+
 	# --- autopilot match through the HUD at 4x
 	var sim2 := RDSim.new(RDData.load_default(), {"seed": 11})
 	sim2.controllers[1] = RDAI.new(1, "trapper", sim2.data, 12)
@@ -649,6 +767,17 @@ func _run() -> void:
 	ck(b2.result_label.text.find("WHAT THE FAIR AI KNEW") >= 0 and b2.result_label.text.find("REVEALED AT MATCH END") >= 0,
 		"post-match reveal shows win reason, stats, AI knowledge log and revealed cards")
 	ck(errs.count == e0, "no script errors during full HUD match" + ("" if errs.count == e0 else ": " + errs.last))
+	# presentation never touches the sim: the same match without any UI ends identically
+	var hs := RDSim.new(RDData.load_default(), {"seed": 11})
+	hs.controllers[1] = RDAI.new(1, "trapper", hs.data, 12)
+	hs.submit({"type": "deploy", "team": 0, "lineup": RDSim.default_lineup(), "paths": {}})
+	hs.controllers[0] = RDAI.new(0, "counter", hs.data, 11 + 77)
+	var hg := 0
+	while hs.phase != "over" and hg < 40000:
+		hs.step()
+		hg += 1
+	ck(hs.state_hash() == sim2.state_hash() and hs.end_reason == sim2.end_reason and hs.tick == sim2.tick,
+		"HUD + effects + sounds match == headless match (%s %s vs %s %s)" % [RDSim.fmt_time(hs.game_time), hs.end_reason, RDSim.fmt_time(sim2.game_time), sim2.end_reason])
 	print("\nUI smoke: %d failure(s)" % fails.size())
 	OS.remove_logger(errs)
 	quit(1 if fails.size() > 0 else 0)

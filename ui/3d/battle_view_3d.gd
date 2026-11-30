@@ -60,6 +60,12 @@ var hover_structure_uid: int = -1
 var structure_card: String = ""
 ## Title-screen backdrop: slow orbit, no camera keys, no overlay text.
 var showcase: bool = false
+## FX budget: many events at 4x must not pile up (text over the hand, too many lights on web).
+const MAX_TEXT_FX := 32
+const MAX_BURSTS := 16
+const MAX_LIT_BURSTS := 5
+var active_bursts: int = 0
+var _shake: float = 0.0
 
 
 func _ready() -> void:
@@ -374,7 +380,64 @@ func add_fx(pos: Vector2, txt: String, col: Color, ttl: float = 1.4, sz: int = 1
 	if kind == "ring":
 		_burst_ring(map3d.to3(pos, 0.06), maxf(radius, 30.0) * WorldMap3D.S, col, ttl)
 		return
+	if kind == "shatter":
+		_shatter(map3d.to3(pos, 0.25), col)
+		return
+	if kind == "pillar":
+		_pillar(map3d.to3(pos, 0.0), col, ttl)
+		return
+	while fx.size() >= MAX_TEXT_FX:
+		fx.remove_at(0)
 	fx.append({"pos3": map3d.to3(pos, 0.7), "text": txt, "color": col, "t": 0.0, "ttl": ttl, "size": sz})
+
+
+func shake(amount: float) -> void:
+	_shake = maxf(_shake, amount)
+
+
+## Breaker: the face-down card breaks into shards (different from a trap's gold ring).
+func _shatter(p: Vector3, col: Color) -> void:
+	if active_bursts >= MAX_BURSTS:
+		return
+	active_bursts += 1
+	var tw := create_tween().set_parallel(true)
+	var nodes: Array = []
+	for k in 8:
+		var a := k * TAU / 8.0 + 0.3
+		var shard := MeshKit.mi(MeshKit.box(Vector3(0.10, 0.02, 0.16)), MeshKit.glow(col, 2.5, 0.95))
+		shard.position = p
+		shard.rotation = Vector3(randf() * 3.0, a, randf() * 3.0)
+		world.add_child(shard)
+		nodes.append(shard)
+		var to := p + Vector3(cos(a) * 0.55, 0.35 + 0.25 * (k % 3), sin(a) * 0.55)
+		tw.tween_property(shard, "position", to, 0.6).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
+		tw.tween_property(shard, "rotation", shard.rotation + Vector3(4, 2, 3), 0.7)
+		tw.tween_property(shard.material_override, "albedo_color:a", 0.0, 0.8)
+	var flash := _ring_node(0.32, col, 0.9)
+	flash.position = p
+	nodes.append(flash)
+	tw.tween_property(flash, "scale", Vector3.ONE * 2.2, 0.35)
+	tw.tween_property(flash.material_override, "albedo_color:a", 0.0, 0.4)
+	tw.chain().tween_callback(func():
+		active_bursts -= 1
+		for n in nodes:
+			(n as Node).queue_free())
+
+
+## Trap springs: a short column of light on the crossing.
+func _pillar(p: Vector3, col: Color, ttl: float) -> void:
+	if active_bursts >= MAX_BURSTS:
+		return
+	active_bursts += 1
+	var beam := MeshKit.mi(MeshKit.cyl(0.22, 0.30, 2.2, 20), MeshKit.glow(col, 3.0, 0.55))
+	beam.position = p + Vector3(0, 1.1, 0)
+	beam.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	world.add_child(beam)
+	beam.scale = Vector3(0.3, 0.2, 0.3)
+	var tw := create_tween().set_parallel(true)
+	tw.tween_property(beam, "scale", Vector3(1.0, 1.0, 1.0), ttl * 0.25).set_trans(Tween.TRANS_BACK).set_ease(Tween.EASE_OUT)
+	tw.tween_property(beam.material_override, "albedo_color:a", 0.0, ttl).set_delay(ttl * 0.2)
+	tw.chain().tween_callback(func(): active_bursts -= 1; beam.queue_free())
 
 
 func _ring_node(radius: float, col: Color, alpha: float) -> MeshInstance3D:
@@ -385,24 +448,35 @@ func _ring_node(radius: float, col: Color, alpha: float) -> MeshInstance3D:
 
 
 func _burst_ring(p: Vector3, radius: float, col: Color, ttl: float) -> void:
+	if active_bursts >= MAX_BURSTS:
+		return
+	active_bursts += 1
 	var r := _ring_node(radius, col, 0.9)
 	r.position = p
 	r.scale = Vector3.ONE * 0.4
 	var disc := MeshKit.mi(MeshKit.cyl(radius, radius, 0.01, 40), MeshKit.glow(col, 1.5, 0.35))
 	disc.position = p
 	world.add_child(disc)
-	var light := OmniLight3D.new()
-	light.light_color = col
-	light.light_energy = 3.0
-	light.omni_range = radius * 2.5
-	light.position = p + Vector3(0, 0.3, 0)
-	world.add_child(light)
+	var light: OmniLight3D = null
+	if active_bursts <= MAX_LIT_BURSTS:
+		light = OmniLight3D.new()
+		light.light_color = col
+		light.light_energy = 3.0
+		light.omni_range = radius * 2.5
+		light.position = p + Vector3(0, 0.3, 0)
+		world.add_child(light)
 	var tw := create_tween().set_parallel(true)
 	tw.tween_property(r, "scale", Vector3.ONE * 1.15, ttl * 0.6).set_trans(Tween.TRANS_QUAD).set_ease(Tween.EASE_OUT)
 	tw.tween_property(r.material_override, "albedo_color:a", 0.0, ttl)
 	tw.tween_property(disc.material_override, "albedo_color:a", 0.0, ttl * 0.5)
-	tw.tween_property(light, "light_energy", 0.0, ttl * 0.7)
-	tw.chain().tween_callback(func(): r.queue_free(); disc.queue_free(); light.queue_free())
+	if light:
+		tw.tween_property(light, "light_energy", 0.0, ttl * 0.7)
+	tw.chain().tween_callback(func():
+		active_bursts -= 1
+		r.queue_free()
+		disc.queue_free()
+		if light:
+			light.queue_free())
 
 
 func _phase_flash(p: Vector3) -> void:
@@ -426,6 +500,10 @@ func _process(delta: float) -> void:
 	if not _fitted and size.x > 100.0:
 		_fitted = true
 		_fit_camera()
+	if _shake > 0.0:
+		_shake = maxf(0.0, _shake - delta * 2.2)
+		_apply_camera()
+		cam.position += Vector3(randf_range(-1, 1), randf_range(-0.5, 0.5), randf_range(-1, 1)) * _shake * 0.12
 	if showcase:
 		cam_yaw += 0.035 * delta
 		cam_dist = default_dist * 0.66
@@ -489,9 +567,21 @@ func _make_unit(u: RDUnit) -> Dictionary:
 		ring = MeshKit.mi(MeshKit.torus(0.17, 0.22, 32), MeshKit.glow(UIKit.team_color(u.team), 2.2, 0.85))
 		ring.position.y = 0.012
 		holder.add_child(ring)
+	var bubble: MeshInstance3D = null
+	var root_ring: MeshInstance3D = null
+	if u.kind == "hero":
+		bubble = MeshKit.mi(MeshKit.sphere(0.34, 0.62, 20), MeshKit.glow(Color(0.75, 0.92, 1.0), 1.2, 0.22))
+		bubble.position.y = 0.30
+		bubble.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		bubble.visible = false
+		holder.add_child(bubble)
+		root_ring = MeshKit.mi(MeshKit.torus(0.20, 0.27, 24), MeshKit.glow(Color(0.35, 0.95, 0.45), 2.5, 0.9))
+		root_ring.position.y = 0.03
+		root_ring.visible = false
+		holder.add_child(root_ring)
 	holder.position = _unit_pos3(u)
 	return {"holder": holder, "model": model, "ring": ring, "last_attack": u.last_attack_time, "last_cast": u.last_cast_time,
-		"pos2": u.pos, "kind": u.kind, "yaw": 0.0, "rubble": null}
+		"pos2": u.pos, "kind": u.kind, "yaw": 0.0, "rubble": null, "bubble": bubble, "root": root_ring}
 
 
 func _unit_pos3(u: RDUnit) -> Vector3:
@@ -527,6 +617,12 @@ func _sync_units(delta: float) -> void:
 		if not u.alive:
 			rec["pos2"] = u.pos
 			continue
+		if rec.get("bubble") != null:
+			(rec["bubble"] as Node3D).visible = u.shield_total() > 0.5
+			var rr: Node3D = rec["root"]
+			rr.visible = u.root_until > t
+			if rr.visible:
+				rr.rotation.y += delta * 2.0
 		var target := _unit_pos3(u)
 		var jumped: bool = u.kind == "hero" and (rec["pos2"] as Vector2).distance_to(u.pos) > 110.0
 		var prev := holder.position

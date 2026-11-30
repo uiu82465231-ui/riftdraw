@@ -36,6 +36,35 @@ func _run() -> void:
 				p.prefill = {"lineup": {"knight": "mid", "vesper": "top", "archer": "bot", "lantern": "jungle"}, "paths": {}, "deck": "legacy",
 					"ai_deck": "legacy", "personality": "counter", "max_chain_responses": 2, "pause_mode": false, "seed": 5, "seed_fixed": false}
 				node = p
+			"chain_demo", "tower_down":
+				var sim2 := RDSim.new(RDData.load_default(), {"seed": 3, "spawn_waves": false, "spawn_jungle": false, "spawn_boss": false})
+				sim2.quick_deploy()
+				sim2.debug_advance(14.0)
+				sim2.events = []
+				if n == "chain_demo":
+					sim2.debug_clear_hand(0)
+					sim2.debug_clear_hand(1)
+					var kn := sim2.combat.hero_unit(0, "knight")
+					var rb := sim2.debug_give_card(1, "rift_burst")
+					var br := sim2.debug_give_card(0, "brace")
+					print(sim2.submit({"type": "play_card", "team": 1, "uid": rb, "target": {"pos": kn.pos}}))
+					print(sim2.submit({"type": "play_card", "team": 0, "uid": br, "target": {"hero": kn.uid}}))
+					for k in 400:
+						sim2.step()
+						if not sim2.cards.chain_active():
+							break
+				else:
+					var tw := sim2.combat.tower(1, "mid")
+					sim2.combat.apply_damage(tw, tw.hp + 5000.0, 0, -1, 0.0, true)
+				var b2 := BattleScreen.new()
+				root.add_child(b2)
+				b2.start(sim2, false)
+				b2.paused = true
+				for k in (14 if n == "chain_demo" else 10):
+					await process_frame
+				await _shot(n)
+				b2.queue_free()
+				continue
 			"battle", "battle_chain", "result", "battle_hover":
 				var sim := RDSim.new(RDData.load_default(), {"seed": 3, "decks": ["siege", "crossing"]})
 				sim.controllers[0] = RDAI.new(0, "trapper", sim.data, 5)
