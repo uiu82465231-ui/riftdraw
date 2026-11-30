@@ -1,0 +1,31 @@
+{
+  "_doc": "Starter 24-card deck. type: hero_command (opens chains only, needs its hero alive, 8s per-hero cooldown), response (open or respond), removal (open or respond), trap (Set face-down on a bridge outside chains). 'hero' marks cards that belong to a hero (Dead Hero Card Relief).",
+  "cards": [
+    {"id": "rift_burst", "name": "Rift Burst", "type": "hero_command", "hero": "vesper", "target": "area", "count": 3,
+     "radius": 110, "damage": 170, "damage_per_level": 22,
+     "text": "Vesper: AoE damage to enemies in the target area when it resolves."},
+    {"id": "phase_step", "name": "Phase Step", "type": "response", "hero": "", "target": "ally_hero", "count": 3,
+     "distance": 260,
+     "text": "Teleport an allied hero 260 back toward your base. Negated if the hero is Anchored."},
+    {"id": "anchor_sigil", "name": "Anchor Sigil", "type": "response", "hero": "", "target": "enemy_hero", "count": 3,
+     "root": 2.0,
+     "text": "Root an enemy hero 2s and negate its movement/teleport effects."},
+    {"id": "brace", "name": "Brace", "type": "response", "hero": "", "target": "ally_hero", "count": 3,
+     "shield": 220, "shield_per_level": 20, "duration": 4.0,
+     "text": "Shield an allied hero before incoming damage resolves."},
+    {"id": "false_crossing", "name": "False Crossing", "type": "trap", "trap_kind": "position", "hero": "", "target": "bridge", "count": 3,
+     "root": 2.5,
+     "text": "Trap: roots the first enemy hero on this crossing when it resolves."},
+    {"id": "snare_decoy", "name": "Snare Decoy", "type": "trap", "trap_kind": "reactive", "hero": "", "target": "bridge", "count": 3,
+     "damage": 70, "slow": 0.45, "slow_duration": 3.0, "zone_mult": 1.4,
+     "text": "Reactive bait: triggers on an enemy hero OR when targeted by Backrow Removal (armed). Chip + slow."},
+    {"id": "backrow_breaker", "name": "Backrow Breaker", "type": "removal", "hero": "", "target": "enemy_backrow", "count": 2,
+     "text": "Destroy 1 enemy Backrow card. Destroying does not negate an activated trap."},
+    {"id": "mark_for_siege", "name": "Mark for Siege", "type": "hero_command", "hero": "archer", "target": "enemy_structure", "count": 2,
+     "duration": 15.0,
+     "text": "Archer: mark an enemy Tower/Base for 15s."},
+    {"id": "siege_strike", "name": "Siege Strike", "type": "hero_command", "hero": "knight", "target": "enemy_structure", "count": 2,
+     "damage": 320, "marked_mult": 2.25,
+     "text": "Knight: heavy true damage to a Tower/Base. x2.25 vs a Marked target."}
+  ]
+}

@@ -1,0 +1,38 @@
+# Godot 4 editor / import cache
+.godot/
+.import/
+
+# Export artifacts
+build/
+export/
+exports/
+*.exe
+*.pck
+*.zip
+*.apk
+*.aab
+*.dmg
+*.x86_64
+export_credentials.cfg
+
+# Mono / C# (unused, kept for safety)
+.mono/
+data_*/
+mono_crash.*.json
+
+# Logs / temp
+*.log
+*.tmp
+
+# OS junk
+.DS_Store
+Thumbs.db
+ehthumbs.db
+desktop.ini
+$RECYCLE.BIN/
+*~
+
+# Editors
+.vscode/
+.idea/
+*.swp

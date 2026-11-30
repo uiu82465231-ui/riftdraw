@@ -1,0 +1,36 @@
+{
+  "_doc": "9-item pool, 3 build paths per hero. Stats: hp, atk, armor, aspd (fraction), cdr (fraction), power (skill/card power fraction), pen (armor penetration).",
+  "items": [
+    {"id": "iron_plate", "name": "Iron Plate", "cost": 400, "stats": {"armor": 25, "hp": 150}},
+    {"id": "giants_belt", "name": "Giant's Belt", "cost": 450, "stats": {"hp": 320}},
+    {"id": "long_blade", "name": "Long Blade", "cost": 450, "stats": {"atk": 20}},
+    {"id": "swift_bow", "name": "Swift Bow", "cost": 500, "stats": {"aspd": 0.25}},
+    {"id": "focus_charm", "name": "Focus Charm", "cost": 500, "stats": {"cdr": 0.10, "atk": 8}},
+    {"id": "spell_tome", "name": "Spell Tome", "cost": 550, "stats": {"power": 0.30}},
+    {"id": "piercing_head", "name": "Piercing Arrowhead", "cost": 600, "stats": {"pen": 20, "atk": 12}},
+    {"id": "menders_lantern", "name": "Mender's Lantern", "cost": 550, "stats": {"power": 0.20, "hp": 120}},
+    {"id": "bastion_core", "name": "Bastion Core", "cost": 700, "stats": {"armor": 30, "hp": 220, "cdr": 0.05}}
+  ],
+  "paths": {
+    "knight": [
+      {"name": "Bulwark", "items": ["iron_plate", "giants_belt", "bastion_core"]},
+      {"name": "Vanguard", "items": ["long_blade", "iron_plate", "focus_charm"]},
+      {"name": "Siegebreaker", "items": ["piercing_head", "long_blade", "giants_belt"]}
+    ],
+    "vesper": [
+      {"name": "Arcane Burst", "items": ["spell_tome", "focus_charm", "piercing_head"]},
+      {"name": "Resonance", "items": ["focus_charm", "spell_tome", "giants_belt"]},
+      {"name": "Battlemage", "items": ["iron_plate", "spell_tome", "bastion_core"]}
+    ],
+    "archer": [
+      {"name": "Rapid Fire", "items": ["swift_bow", "long_blade", "piercing_head"]},
+      {"name": "Sniper", "items": ["long_blade", "piercing_head", "focus_charm"]},
+      {"name": "Skirmisher", "items": ["swift_bow", "iron_plate", "long_blade"]}
+    ],
+    "lantern": [
+      {"name": "Beacon", "items": ["menders_lantern", "focus_charm", "spell_tome"]},
+      {"name": "Warden", "items": ["iron_plate", "menders_lantern", "bastion_core"]},
+      {"name": "Lightbearer", "items": ["focus_charm", "menders_lantern", "giants_belt"]}
+    ]
+  }
+}

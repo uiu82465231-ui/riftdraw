@@ -1,0 +1,27 @@
+{
+  "_doc": "Mirror-symmetric map (x -> 1600 - x). Lane polylines run from the Blue base to the Red base. Five river crossings map 1:1 to the five Backrow slots.",
+  "world": {"width": 1600, "height": 1000},
+  "river_x": 800,
+  "bases": {"blue": [110, 500], "red": [1490, 500]},
+  "lanes": {
+    "top": [[110, 500], [260, 110], [1340, 110], [1490, 500]],
+    "mid": [[110, 500], [1490, 500]],
+    "bot": [[110, 500], [260, 890], [1340, 890], [1490, 500]]
+  },
+  "tower_progress_frac": 0.30,
+  "bridges": [
+    {"id": "top_bridge", "name": "Top Bridge", "pos": [800, 110], "lane": "top"},
+    {"id": "north_ford", "name": "North Ford", "pos": [800, 305], "lane": ""},
+    {"id": "mid_bridge", "name": "Mid Bridge", "pos": [800, 500], "lane": "mid"},
+    {"id": "south_ford", "name": "South Ford", "pos": [800, 695], "lane": ""},
+    {"id": "bot_bridge", "name": "Bot Bridge", "pos": [800, 890], "lane": "bot"}
+  ],
+  "bridge_radius": 75,
+  "jungle_camps": [
+    {"id": "blue_north", "side": 0, "pos": [470, 305]},
+    {"id": "blue_south", "side": 0, "pos": [470, 695]},
+    {"id": "red_north", "side": 1, "pos": [1130, 305]},
+    {"id": "red_south", "side": 1, "pos": [1130, 695]}
+  ],
+  "boss_pos": [800, 305]
+}

@@ -1,0 +1,34 @@
+{
+  "_doc": "Creep waves, jungle, boss, structures and kill rewards. Jungle rewards are derived from the lane melee creep x gold_mult / exp_mult.",
+  "first_wave_time": 3.0,
+  "wave_interval": 30.0,
+  "wave": [{"type": "melee", "count": 3}, {"type": "ranged", "count": 2}],
+  "scaling_per_wave": 0.025,
+  "creeps": {
+    "melee":  {"hp": 320, "atk": 16, "armor": 10, "range": 32,  "attack_interval": 1.0, "speed": 58, "aggro": 140, "gold": 20, "exp": 40},
+    "ranged": {"hp": 230, "atk": 22, "armor": 0,  "range": 115, "attack_interval": 1.2, "speed": 58, "aggro": 150, "gold": 16, "exp": 32}
+  },
+  "jungle": {
+    "open_time": 60.0,
+    "respawn": 75.0,
+    "monsters_per_camp": 2,
+    "reward_base": "melee",
+    "gold_mult": 2.0,
+    "exp_mult": 1.5,
+    "monster": {"hp": 420, "atk": 20, "armor": 12, "range": 40, "attack_interval": 1.2, "speed": 50, "aggro": 0, "leash": 230}
+  },
+  "boss": {
+    "spawn_time": 300.0,
+    "respawn": 240.0,
+    "hp": 5200, "atk": 95, "armor": 40, "range": 130, "attack_interval": 1.4, "speed": 45, "aggro": 0, "leash": 300,
+    "gold": 300, "exp": 240,
+    "buff": {"duration": 60.0, "attack_damage_mult": 1.25, "tower_damage_mult": 1.25, "cdr": 0.15}
+  },
+  "structures": {
+    "tower": {"hp": 3000, "atk": 115, "armor": 40, "range": 170, "attack_interval": 1.0, "speed": 0, "aggro": 170, "gold": 250, "exp": 120},
+    "base":  {"hp": 6500, "atk": 150, "armor": 50, "range": 190, "attack_interval": 1.0, "speed": 0, "aggro": 190}
+  },
+  "hero_kill": {"gold": 150, "exp_base": 100, "exp_per_level": 20, "comeback_min_gap": 250, "comeback_ratio": 0.15, "comeback_cap": 400},
+  "passive_gold_per_sec": 2.0,
+  "exp_share_radius": 450
+}

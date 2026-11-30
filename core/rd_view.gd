@@ -1,0 +1,81 @@
+class_name RDView
+extends RefCounted
+## Builds the PUBLIC observation for one team. This is the ONLY thing the AI ever receives:
+## it contains the team's own private cards, but for the opponent only public information
+## (hand/deck counts, discard pile, Backrow pin -> bridge mapping, revealed traps, chain links).
+## Face-down trap identities and the enemy hand are never included.
+
+
+static func build(sim, team: int) -> Dictionary:
+	var me: RDPlayer = sim.players[team]
+	var en: RDPlayer = sim.players[1 - team]
+	var cards: RDCards = sim.cards
+	var v := {}
+	v["team"] = team
+	v["phase"] = sim.phase
+	v["time"] = sim.game_time
+	v["round"] = sim.round_num
+	v["round_left"] = sim.round_time_left()
+	v["max_chain_responses"] = sim.max_chain_responses
+	# --- own private state
+	v["hand"] = me.hand.duplicate(true)
+	var mb: Array = []
+	for i in me.backrow.size():
+		var tr = me.backrow[i]
+		mb.append(null if tr == null else tr.duplicate(true))
+	v["my_backrow"] = mb
+	v["progress"] = me.progress
+	v["deck_count"] = me.deck.size()
+	v["gold"] = me.gold
+	v["relief_available"] = cards.relief_available(team)
+	var cds := {}
+	for hid in sim.data.hero_order:
+		cds[hid] = cards.hero_cmd_cooldown_left(team, hid)
+	v["hero_cmd_cooldown"] = cds
+	v["legal_response"] = cards.chain_active() and cards.priority == team and cards.has_legal_response(team)
+	v["free_bridges"] = cards.free_bridges(team)
+	# --- opponent public state
+	var eb: Array = []
+	for i in en.backrow.size():
+		var tr = en.backrow[i]
+		if tr == null:
+			eb.append({"slot": i, "occupied": false})
+		else:
+			eb.append({"slot": i, "occupied": true, "bridge": int(tr["bridge"]), "set_time": float(tr["set_time"]),
+				"set_round": int(tr["set_round"]), "state": tr["state"],
+				"card_id": String(tr["id"]) if tr["revealed"] else ""})
+	v["enemy"] = {
+		"hand_count": en.hand.size(),
+		"deck_count": en.deck.size(),
+		"progress": en.progress,
+		"backrow": eb,
+		"discard": en.discard.duplicate(),
+	}
+	v["deck_list"] = sim.data.deck_counts()
+	# --- battlefield (full unit vision in Phase 1; fog applies to cards)
+	var us: Array = []
+	for u in sim.units:
+		if u.mode == "bench":
+			continue
+		us.append({"uid": u.uid, "kind": u.kind, "team": u.team, "def_id": u.def_id, "alive": u.alive,
+			"pos": u.pos, "hp": u.hp, "max_hp": u.max_hp, "level": u.level, "lane": u.lane, "p": u.p,
+			"mode": u.mode, "assignment": u.assignment, "awaiting_respawn": u.awaiting_respawn,
+			"marked": u.marked_until > sim.game_time, "anchored": u.anchored_until > sim.game_time})
+	v["units"] = us
+	var links: Array = []
+	for l in cards.chain:
+		links.append({"owner": l["owner"], "card_id": l["card_id"], "target": l["target"].duplicate(true),
+			"kind": l["kind"], "bridge": l["bridge"]})
+	v["chain"] = {"active": cards.chain_active(), "chain_id": cards.chain_id, "links": links,
+		"priority": cards.priority, "open_slots": cards.open_slots()}
+	var b: RDUnit = sim.combat.boss()
+	v["boss"] = {"alive": b != null and b.alive, "uid": b.uid if b else -1, "pos": sim.map.boss_pos,
+		"hp_frac": b.hp_frac() if b else 0.0, "next_spawn": sim.combat.boss_next_spawn}
+	var bridges: Array = []
+	for br in sim.map.bridges:
+		bridges.append({"pos": br["pos"], "lane": br["lane"], "name": br["name"]})
+	v["bridges"] = bridges
+	v["bridge_radius"] = sim.map.bridge_radius
+	v["base_vulnerable"] = [sim.combat.base_vulnerable(0), sim.combat.base_vulnerable(1)]
+	v["boss_buff"] = [sim.combat.has_boss_buff(0), sim.combat.has_boss_buff(1)]
+	return v

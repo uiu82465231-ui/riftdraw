@@ -1,0 +1,658 @@
+class_name BattleScreen
+extends Control
+## Playable battlefield + HUD. Drives RDSim in fixed ticks, renders it, and turns player input
+## into sim.submit() commands. Contains no game rules.
+
+signal back_to_menu
+
+const ME := 0
+const ENEMY := 1
+
+var sim: RDSim
+var speed: float = 1.0
+var paused: bool = false
+var acc: float = 0.0
+var selected_uid: int = -1
+var selected_mode: String = ""
+var autopilot: RDAI = null
+var saved_telemetry: bool = false
+
+var map_view: MapView
+var hero_panels: Array = []
+var hand_box: HBoxContainer
+var deck_widget: HudWidgets.DeckWidget
+var backrow_view: HudWidgets.BackrowView
+var enemy_panel: HudWidgets.EnemyPanel
+var chain_view: HudWidgets.ChainView
+var log_label: RichTextLabel
+var top_label: Label
+var pass_btn: Button
+var status_label: Label
+var hint_label: Label
+var toast_label: Label
+var toast_t: float = 0.0
+var banner_label: Label
+var banner_t: float = 0.0
+var respawn_panel: PanelContainer
+var respawn_label: Label
+var respawn_uid: int = -1
+var result_panel: PanelContainer
+var result_label: Label
+var debug_panel: PanelContainer
+var debug_label: Label
+var debug_card_opt: OptionButton
+var cap_btn: Button
+var discard_label: Label
+var hand_sig: String = ""
+var debug_t: float = 0.0
+var log_count: int = -1
+
+
+func start(p_sim: RDSim, p_autopilot: bool) -> void:
+	sim = p_sim
+	if p_autopilot:
+		autopilot = RDAI.new(ME, "counter", sim.data, sim.seed_value + 77)
+		sim.controllers[ME] = autopilot
+	_build()
+
+
+# ================================================================== layout
+
+func _build() -> void:
+	set_anchors_preset(Control.PRESET_FULL_RECT)
+	theme = UIKit.make_theme()
+	var bg := ColorRect.new()
+	bg.color = UIKit.BG
+	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+	bg.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(bg)
+
+	# top bar
+	top_label = UIKit.label("", 18)
+	top_label.position = Vector2(14, 10)
+	add_child(top_label)
+	var x := 1360.0
+	for sp in [["II", 0.0], ["1x", 1.0], ["2x", 2.0], ["4x", 4.0]]:
+		var b := UIKit.button(sp[0], func(): _set_speed(sp[1]), Vector2(46, 32))
+		b.position = Vector2(x, 6)
+		add_child(b)
+		x += 50.0
+	var dbg := UIKit.button("Debug (F3)", _toggle_debug, Vector2(110, 32))
+	dbg.position = Vector2(x + 6, 6)
+	add_child(dbg)
+	var menu := UIKit.button("Menu", func(): back_to_menu.emit(), Vector2(80, 32))
+	menu.position = Vector2(x + 124, 6)
+	add_child(menu)
+
+	# map
+	map_view = MapView.new()
+	map_view.sim = sim
+	map_view.my_team = ME
+	map_view.position = Vector2(334, 48)
+	map_view.size = Vector2(1252, 783)
+	map_view.world_clicked.connect(_on_map_click)
+	add_child(map_view)
+
+	# hero panels
+	for i in sim.combat.heroes[ME].size():
+		var hp := HudWidgets.HeroPanel.new()
+		hp.position = Vector2(4, 48 + i * 197)
+		hp.size = Vector2(326, 193)
+		add_child(hp)
+		hp.setup(sim, sim.combat.heroes[ME][i])
+		hp.hero_clicked.connect(_on_hero_panel_clicked)
+		hp.order.connect(func(uid, a): _submit({"type": "order_hero", "hero": uid, "assignment": a}))
+		hp.hold.connect(func(uid): _submit({"type": "hold", "hero": uid, "seconds": 6.0}))
+		hp.path_changed.connect(func(uid, idx): _submit({"type": "set_path", "hero": uid, "path": idx}))
+		hero_panels.append(hp)
+
+	# right column
+	enemy_panel = HudWidgets.EnemyPanel.new()
+	enemy_panel.sim = sim
+	enemy_panel.position = Vector2(1592, 48)
+	enemy_panel.size = Vector2(324, 300)
+	enemy_panel.mouse_filter = Control.MOUSE_FILTER_STOP
+	enemy_panel.slot_clicked.connect(_on_enemy_slot_clicked)
+	add_child(enemy_panel)
+	chain_view = HudWidgets.ChainView.new()
+	chain_view.sim = sim
+	chain_view.position = Vector2(1592, 352)
+	chain_view.size = Vector2(324, 260)
+	chain_view.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(chain_view)
+	log_label = RichTextLabel.new()
+	log_label.position = Vector2(1592, 616)
+	log_label.size = Vector2(324, 218)
+	log_label.scroll_following = true
+	log_label.add_theme_font_size_override("normal_font_size", 11)
+	log_label.add_theme_stylebox_override("normal", UIKit.box(UIKit.PANEL, UIKit.BORDER, 10, 1))
+	add_child(log_label)
+
+	# bottom: discard / hint
+	var info := PanelContainer.new()
+	info.position = Vector2(4, 840)
+	info.size = Vector2(326, 236)
+	add_child(info)
+	var iv := VBoxContainer.new()
+	info.add_child(iv)
+	discard_label = UIKit.label("", 13, UIKit.MUTED)
+	iv.add_child(discard_label)
+	hint_label = UIKit.label("", 12, UIKit.MUTED)
+	hint_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	hint_label.custom_minimum_size = Vector2(300, 0)
+	iv.add_child(hint_label)
+
+	backrow_view = HudWidgets.BackrowView.new()
+	backrow_view.sim = sim
+	backrow_view.position = Vector2(336, 842)
+	backrow_view.size = Vector2(900, 48)
+	backrow_view.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(backrow_view)
+	hand_box = HBoxContainer.new()
+	hand_box.position = Vector2(336, 896)
+	hand_box.size = Vector2(1086, 180)
+	hand_box.add_theme_constant_override("separation", 6)
+	add_child(hand_box)
+	deck_widget = HudWidgets.DeckWidget.new()
+	deck_widget.sim = sim
+	deck_widget.position = Vector2(1430, 842)
+	deck_widget.size = Vector2(158, 234)
+	deck_widget.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(deck_widget)
+	pass_btn = UIKit.button("PASS (Space)", _on_pass, Vector2(324, 64))
+	pass_btn.position = Vector2(1592, 842)
+	pass_btn.add_theme_font_size_override("font_size", 20)
+	add_child(pass_btn)
+	status_label = UIKit.label("", 13, UIKit.TEXT)
+	status_label.position = Vector2(1596, 914)
+	status_label.size = Vector2(318, 160)
+	status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	add_child(status_label)
+
+	# overlays
+	toast_label = UIKit.label("", 18, Color(1, 0.9, 0.6))
+	toast_label.position = Vector2(334, 790)
+	toast_label.size = Vector2(1252, 30)
+	toast_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	toast_label.add_theme_constant_override("outline_size", 6)
+	toast_label.add_theme_color_override("font_outline_color", Color.BLACK)
+	toast_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(toast_label)
+	banner_label = UIKit.label("", 34, Color.WHITE)
+	banner_label.position = Vector2(334, 330)
+	banner_label.size = Vector2(1252, 60)
+	banner_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	banner_label.add_theme_constant_override("outline_size", 10)
+	banner_label.add_theme_color_override("font_outline_color", Color.BLACK)
+	banner_label.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	add_child(banner_label)
+
+	respawn_panel = PanelContainer.new()
+	respawn_panel.add_theme_stylebox_override("panel", UIKit.box(UIKit.PANEL, UIKit.TEAL, 12, 2))
+	respawn_panel.position = Vector2(700, 60)
+	respawn_panel.visible = false
+	add_child(respawn_panel)
+	var rv := VBoxContainer.new()
+	rv.alignment = BoxContainer.ALIGNMENT_CENTER
+	respawn_panel.add_child(rv)
+	respawn_label = UIKit.label("CHOOSE RESPAWN LANE", 20, UIKit.TEAL)
+	respawn_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	rv.add_child(respawn_label)
+	var rh := HBoxContainer.new()
+	rh.alignment = BoxContainer.ALIGNMENT_CENTER
+	rv.add_child(rh)
+	for ln in ["top", "mid", "bot"]:
+		rh.add_child(UIKit.button(ln.to_upper(), func(): _respawn(ln), Vector2(150, 44)))
+	var rn := UIKit.label("Spawns behind that lane's Outer Tower - or at the Inner Base if the tower has fallen.", 12, UIKit.MUTED)
+	rv.add_child(rn)
+
+	result_panel = PanelContainer.new()
+	result_panel.add_theme_stylebox_override("panel", UIKit.box(Color(0.08, 0.09, 0.12, 0.97), UIKit.GOLD, 14, 3))
+	result_panel.position = Vector2(660, 200)
+	result_panel.custom_minimum_size = Vector2(600, 0)
+	result_panel.visible = false
+	add_child(result_panel)
+	var resv := VBoxContainer.new()
+	result_panel.add_child(resv)
+	result_label = UIKit.label("", 16)
+	result_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	result_label.custom_minimum_size = Vector2(580, 0)
+	resv.add_child(result_label)
+	resv.add_child(UIKit.button("Play Again", func(): back_to_menu.emit(), Vector2(0, 44)))
+
+	_build_debug()
+
+
+func _build_debug() -> void:
+	debug_panel = PanelContainer.new()
+	debug_panel.add_theme_stylebox_override("panel", UIKit.box(Color(0.06, 0.06, 0.09, 0.95), UIKit.PURPLE, 10, 2))
+	debug_panel.position = Vector2(1236, 54)
+	debug_panel.custom_minimum_size = Vector2(346, 0)
+	debug_panel.visible = false
+	add_child(debug_panel)
+	var v := VBoxContainer.new()
+	debug_panel.add_child(v)
+	v.add_child(UIKit.label("DEBUG & TELEMETRY", 16, UIKit.PURPLE))
+	debug_label = UIKit.label("", 12)
+	debug_label.custom_minimum_size = Vector2(330, 0)
+	debug_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	v.add_child(debug_label)
+	cap_btn = UIKit.button("", _toggle_cap)
+	v.add_child(cap_btn)
+	var row := HBoxContainer.new()
+	v.add_child(row)
+	debug_card_opt = OptionButton.new()
+	debug_card_opt.focus_mode = Control.FOCUS_NONE
+	for cid in sim.data.card_order:
+		debug_card_opt.add_item(sim.data.card_name(cid))
+	row.add_child(debug_card_opt)
+	row.add_child(UIKit.button("Give card", func():
+		sim.debug_give_card(ME, sim.data.card_order[debug_card_opt.selected])))
+	var row2 := HBoxContainer.new()
+	v.add_child(row2)
+	row2.add_child(UIKit.button("+500 gold", func(): sim.combat.give_gold(ME, 500.0)))
+	row2.add_child(UIKit.button("+1 Lv all", func():
+		for uid in sim.combat.heroes[ME]:
+			var u: RDUnit = sim.unit_by_id[uid]
+			sim.combat.set_level(u, u.level + 1)))
+	row2.add_child(UIKit.button("Reveal AI", func(): enemy_panel.debug_reveal = not enemy_panel.debug_reveal))
+	var row3 := HBoxContainer.new()
+	v.add_child(row3)
+	row3.add_child(UIKit.button("Autopilot Blue", _toggle_autopilot))
+	row3.add_child(UIKit.button("Spawn boss", func():
+		if sim.combat.boss() == null:
+			sim.combat.spawn_boss_unit()))
+	row3.add_child(UIKit.button("Zones", func(): map_view.show_zones = not map_view.show_zones))
+
+
+# ================================================================== loop
+
+func _process(delta: float) -> void:
+	if sim == null:
+		return
+	if not paused and sim.phase != "over":
+		acc += delta * speed
+		var n := 0
+		while acc >= sim.tick_seconds and n < 16:
+			sim.step()
+			acc -= sim.tick_seconds
+			n += 1
+		if n >= 16:
+			acc = 0.0
+	_drain_events()
+	_refresh(delta)
+
+
+func _set_speed(s: float) -> void:
+	if s <= 0.0:
+		paused = not paused
+	else:
+		paused = false
+		speed = s
+
+
+func _toggle_debug() -> void:
+	debug_panel.visible = not debug_panel.visible
+
+
+func _toggle_cap() -> void:
+	sim.max_chain_responses = 3 if sim.max_chain_responses == 2 else 2
+
+
+func _toggle_autopilot() -> void:
+	if sim.controllers[ME] == null:
+		autopilot = RDAI.new(ME, "counter", sim.data, sim.seed_value + 77)
+		autopilot.deployed = true
+		sim.controllers[ME] = autopilot
+		toast("Autopilot ON - Blue is played by the Counter AI")
+	else:
+		sim.controllers[ME] = null
+		autopilot = null
+		toast("Autopilot OFF")
+
+
+# ================================================================== input
+
+func _unhandled_key_input(event: InputEvent) -> void:
+	if not (event is InputEventKey and event.pressed and not event.echo):
+		return
+	var k: int = event.keycode
+	if k >= KEY_1 and k <= KEY_7:
+		var idx := k - KEY_1
+		var hand: Array = sim.players[ME].hand
+		if idx < hand.size():
+			_on_card_clicked(int(hand[idx]["uid"]))
+	elif k == KEY_SPACE:
+		_on_pass()
+	elif k == KEY_ESCAPE:
+		_cancel_target()
+	elif k == KEY_F3:
+		_toggle_debug()
+	elif k == KEY_P:
+		paused = not paused
+
+
+func _submit(cmd: Dictionary) -> Dictionary:
+	cmd["team"] = ME
+	var r := sim.submit(cmd)
+	if not r["ok"]:
+		toast(r["reason"])
+	return r
+
+
+func _on_card_clicked(uid: int) -> void:
+	if sim.phase != "battle":
+		return
+	if selected_uid == uid:
+		_cancel_target()
+		return
+	var chk := sim.cards.can_play(ME, uid)
+	if not chk["ok"]:
+		toast(chk["reason"])
+		return
+	var pl: RDPlayer = sim.players[ME]
+	var def: Dictionary = sim.data.cards[pl.hand[pl.hand_index(uid)]["id"]]
+	selected_uid = uid
+	selected_mode = String(def["target"])
+	map_view.target_mode = selected_mode
+	map_view.target_radius = float(def.get("radius", 0))
+	enemy_panel.targeting = selected_mode == "enemy_backrow"
+	for hp in hero_panels:
+		hp.targetable = selected_mode == "ally_hero"
+
+
+func _on_card_right_clicked(uid: int) -> void:
+	var r := _submit({"type": "relief_discard", "uid": uid})
+	if r["ok"]:
+		toast("Dead Hero Relief: card discarded, +1 Draw Progress")
+
+
+func _cancel_target() -> void:
+	selected_uid = -1
+	selected_mode = ""
+	map_view.target_mode = ""
+	enemy_panel.targeting = false
+	for hp in hero_panels:
+		hp.targetable = false
+
+
+func _play_selected(target: Dictionary) -> void:
+	var uid := selected_uid
+	_cancel_target()
+	_submit({"type": "play_card", "uid": uid, "target": target})
+
+
+func _on_map_click(world: Vector2, button: int) -> void:
+	if button == MOUSE_BUTTON_RIGHT:
+		_cancel_target()
+		return
+	if button != MOUSE_BUTTON_LEFT:
+		return
+	match selected_mode:
+		"":
+			var u := map_view.pick_unit(world, func(x): return x.kind == "hero" and x.team == ME)
+			map_view.selected_hero_uid = u.uid if u else -1
+		"area":
+			_play_selected({"pos": world})
+		"ally_hero", "enemy_hero":
+			var want := ME if selected_mode == "ally_hero" else ENEMY
+			var u := map_view.pick_unit(world, func(x): return x.kind == "hero" and x.team == want)
+			if u:
+				_play_selected({"hero": u.uid})
+			else:
+				toast("Click a %s hero." % ("friendly" if want == ME else "enemy"))
+		"bridge":
+			var b := map_view.pick_bridge(world)
+			if b >= 0:
+				_play_selected({"bridge": b})
+			else:
+				toast("Click a bridge or ford.")
+		"enemy_backrow":
+			var slot := map_view.pick_pin(world, ENEMY)
+			if slot >= 0:
+				_play_selected({"slot": slot})
+			else:
+				toast("Click an enemy Backrow pin (or a slot in the enemy panel).")
+		"enemy_structure":
+			var s := map_view.pick_unit(world, func(x): return x.is_structure() and x.team == ENEMY, 50.0)
+			if s:
+				_play_selected({"unit": s.uid})
+			else:
+				toast("Click an enemy Tower or Base.")
+
+
+func _on_hero_panel_clicked(uid: int) -> void:
+	if selected_mode == "ally_hero":
+		_play_selected({"hero": uid})
+	else:
+		map_view.selected_hero_uid = uid
+
+
+func _on_enemy_slot_clicked(slot: int) -> void:
+	if selected_mode == "enemy_backrow":
+		_play_selected({"slot": slot})
+
+
+func _on_pass() -> void:
+	if sim.cards.chain_active() and sim.cards.priority == ME:
+		_submit({"type": "pass"})
+
+
+func _respawn(lane: String) -> void:
+	if respawn_uid >= 0:
+		_submit({"type": "respawn", "hero": respawn_uid, "lane": lane})
+
+
+# ================================================================== feedback
+
+func toast(msg: String) -> void:
+	toast_label.text = msg
+	toast_t = 2.6
+
+
+func banner(msg: String, col: Color = Color.WHITE) -> void:
+	banner_label.text = msg
+	banner_label.add_theme_color_override("font_color", col)
+	banner_t = 2.2
+
+
+func _event_pos(e: Dictionary) -> Vector2:
+	var t: Dictionary = e.get("target", {})
+	if t.has("pos"):
+		return t["pos"]
+	for key in ["hero", "unit"]:
+		if t.has(key):
+			var u := sim.unit(int(t[key]))
+			if u:
+				return u.pos
+	if t.has("slot") and t.has("team"):
+		var tr = sim.players[int(t["team"])].backrow[int(t["slot"])]
+		if tr != null:
+			return sim.map.bridges[int(tr["bridge"])]["pos"]
+	return Vector2(800, 500)
+
+
+func _drain_events() -> void:
+	var evs: Array = sim.events
+	sim.events = []
+	for e in evs:
+		match String(e["type"]):
+			"link_resolved":
+				map_view.add_fx(_event_pos(e), "%s: %s" % [sim.data.card_name(e["card"]), e["text"]], UIKit.team_color(int(e["owner"])).lightened(0.3), 2.0, 15)
+				if e["card"] == "rift_burst":
+					map_view.add_fx(e["target"]["pos"], "", Color(1, 0.6, 0.2), 0.8, 0, "ring", float(sim.data.cards["rift_burst"]["radius"]))
+			"chain_resolved":
+				chain_view.last_log = e["log"]
+			"trap_triggered":
+				var tr = sim.players[int(e["team"])].backrow[int(e["slot"])]
+				var pos: Vector2 = sim.map.bridges[int(tr["bridge"])]["pos"] if tr != null else Vector2(800, 500)
+				map_view.add_fx(pos, "", Color(1, 0.9, 0.3), 1.0, 0, "ring", 90.0)
+				banner("TRAP! %s" % sim.data.card_name(e["card"]), Color(1, 0.9, 0.4))
+			"chain_open":
+				if not sim.pause_mode:
+					toast("Chain opened - Tactical Slow")
+			"trap_set":
+				if int(e["team"]) == ENEMY:
+					toast("Enemy Set a face-down card: slot %d -> %s" % [int(e["slot"]) + 1, sim.map.bridges[int(e["bridge"])]["name"]])
+			"hero_killed":
+				var u := sim.unit(int(e["uid"]))
+				if u:
+					map_view.add_fx(u.pos, "SLAIN", UIKit.HP_RED, 1.6, 20)
+				if float(e.get("bounty", 0.0)) > 0.0:
+					toast("Comeback bounty +%d gold!" % int(e["bounty"]))
+			"level_up":
+				var u := sim.unit(int(e["uid"]))
+				if u and u.team == ME:
+					if int(e["level"]) == 6:
+						map_view.add_fx(u.pos, "LV.6 - SKILL 2 UNLOCKED!", UIKit.GOLD, 2.4, 20)
+					else:
+						map_view.add_fx(u.pos, "Lv.%d" % int(e["level"]), UIKit.GOLD, 1.2, 14)
+			"round":
+				banner("ROUND %d - both players draw 1" % int(e["round"]), UIKit.TEAL)
+			"draw":
+				if int(e["team"]) == ME and e["reason"] == "bonus":
+					toast("+1 card (Play 2 -> Draw 1)")
+			"burn":
+				if int(e["team"]) == ME:
+					toast("Hand full (7) - drawn %s discarded" % sim.data.card_name(e["card"]))
+			"boss_spawn":
+				banner("THE RIFT WARDEN AWAKENS (North Ford)", UIKit.PURPLE)
+			"boss_killed":
+				banner("%s TAKES THE BOSS BUFF (60s)" % RDSim.team_name(int(e["team"])).to_upper(), UIKit.team_color(int(e["team"])))
+			"tower_destroyed":
+				banner("%s %s TOWER DESTROYED" % [RDSim.team_name(int(e["team"])).to_upper(), String(e["lane"]).to_upper()], UIKit.team_color(1 - int(e["team"])))
+			"deck_out":
+				banner("%s DECKED OUT!" % RDSim.team_name(int(e["team"])).to_upper(), UIKit.HP_RED)
+			"respawned":
+				var u := sim.unit(int(e["uid"]))
+				if u:
+					map_view.add_fx(u.pos, "RESPAWN%s" % (" (Inner Base)" if e["at_base"] else ""), UIKit.TEAL, 1.6, 15)
+			"match_over":
+				_show_result()
+
+
+func _show_result() -> void:
+	if not saved_telemetry:
+		saved_telemetry = true
+		var s := sim.telemetry.summary(sim)
+		s["human"] = autopilot == null
+		RDTelemetry.append_history(s)
+	var s := sim.telemetry.summary(sim)
+	var head := "DRAW" if sim.winner == 2 else ("VICTORY" if sim.winner == ME else "DEFEAT")
+	var reason: String = {"base_destroyed": "Inner Base destroyed", "deck_out": "Deck Out", "deck_out_both": "both decks out",
+		"deck_out_both_tiebreak": "both decked out - structure HP tiebreak"}.get(sim.end_reason, sim.end_reason)
+	result_label.text = "%s  -  %s\n\nMatch duration %s   Rounds %d\nTactical Slow %.1f%% of match   Chain windows %d (timeouts %d)\nTraps set %d, triggered %d, destroyed before triggering %.0f%%\nFirst boss: %s   Hero kills %d - %d   Towers %d - %d" % [
+		head, reason, RDSim.fmt_time(float(s["duration"])), int(s["rounds"]), float(s["slow_pct"]), int(s["windows_opened"]), int(s["window_timeouts"]),
+		int(s["traps_set"]), int(s["traps_triggered"]), float(s["trap_destroyed_pct"]),
+		"none" if int(s["first_boss_team"]) < 0 else RDSim.team_name(int(s["first_boss_team"])),
+		s["hero_kills"][0], s["hero_kills"][1], s["towers_destroyed"][0], s["towers_destroyed"][1]]
+	result_label.add_theme_color_override("font_color", UIKit.GOLD if sim.winner == ME else UIKit.TEXT)
+	result_panel.visible = true
+
+
+# ================================================================== refresh
+
+func _refresh(delta: float) -> void:
+	var me: RDPlayer = sim.players[ME]
+	var buff := "   BOSS BUFF %ds" % int(me.boss_buff_until - sim.game_time) if sim.combat.has_boss_buff(ME) else ""
+	top_label.text = "RIFTDRAW   %s   Round %d (next draw %ds)   Gold %d%s   %s%s" % [
+		RDSim.fmt_time(sim.game_time), sim.round_num, int(ceil(sim.round_time_left())), int(me.gold), buff,
+		"PAUSED" if paused else "x%d" % int(speed), "   AUTOPILOT" if autopilot != null else ""]
+	discard_label.text = "Played / Discard: %d     Relief: %s" % [me.discard.size(), "available" if sim.cards.relief_available(ME) else ("used" if me.relief_round == sim.round_num else "-")]
+	_refresh_hand()
+	_refresh_chain_controls()
+	_refresh_respawn()
+	toast_t -= delta
+	toast_label.visible = toast_t > 0.0
+	banner_t -= delta
+	banner_label.visible = banner_t > 0.0
+	banner_label.modulate.a = clampf(banner_t, 0.0, 1.0)
+	if sim.log_lines.size() != log_count:
+		log_count = sim.log_lines.size()
+		log_label.text = "\n".join(sim.log_lines.slice(maxi(0, sim.log_lines.size() - 40)))
+	debug_t -= delta
+	if debug_panel.visible and debug_t <= 0.0:
+		debug_t = 0.25
+		_refresh_debug()
+
+
+func _refresh_hand() -> void:
+	var me: RDPlayer = sim.players[ME]
+	var sig := ""
+	for c in me.hand:
+		sig += str(c["uid"]) + ","
+	if sig != hand_sig:
+		hand_sig = sig
+		for ch in hand_box.get_children():
+			ch.queue_free()
+		var i := 0
+		for c in me.hand:
+			var cv := CardView.new()
+			cv.setup(int(c["uid"]), String(c["id"]), sim.data.cards[c["id"]])
+			cv.hotkey = str(i + 1)
+			cv.clicked.connect(_on_card_clicked)
+			cv.right_clicked.connect(_on_card_right_clicked)
+			hand_box.add_child(cv)
+			i += 1
+		if me.hand_index(selected_uid) < 0:
+			_cancel_target()
+	for cv in hand_box.get_children():
+		if cv.is_queued_for_deletion():
+			continue
+		var cvv: CardView = cv
+		cvv.playable = sim.cards.can_play(ME, cvv.uid)["ok"]
+		cvv.selected = cvv.uid == selected_uid
+		var h := String(cvv.def.get("hero", ""))
+		cvv.relief_ok = h != "" and not sim.combat.hero_alive(ME, h) and sim.cards.relief_available(ME)
+		cvv.queue_redraw()
+
+
+func _refresh_chain_controls() -> void:
+	var c := sim.cards
+	var my_window := c.chain_active() and c.priority == ME
+	pass_btn.disabled = not my_window
+	pass_btn.text = "PASS (Space)  %.1fs" % c.window_left if my_window and c.auto_pass_left < 0.0 else "PASS (Space)"
+	var lines: Array = []
+	if selected_mode != "":
+		lines.append("TARGETING: " + {"area": "click an area on the map", "ally_hero": "click a friendly hero (map or left panel)",
+			"enemy_hero": "click an enemy hero", "bridge": "click a bridge/ford to Set the trap",
+			"enemy_backrow": "click an enemy Backrow pin or slot", "enemy_structure": "click an enemy Tower/Base"}.get(selected_mode, selected_mode) + "  (Esc / right-click cancels)")
+	if my_window:
+		if c.auto_pass_left >= 0.0:
+			lines.append("No legal response - auto-passing...")
+		else:
+			lines.append("YOUR RESPONSE WINDOW: play a Response / Removal card or Pass.")
+	elif c.chain_active():
+		lines.append("Enemy is deciding on a response...")
+	status_label.text = "\n".join(lines)
+	hint_label.text = "Click a card, then its target. Keys 1-7 select cards, Space passes, P pauses. Hero Commands need their hero alive (8s per-hero cooldown). Traps are Set on a bridge/ford (1 per bridge). Right-click a dead hero's card for Relief (+1, once per Round)."
+
+
+func _refresh_respawn() -> void:
+	respawn_uid = -1
+	for uid in sim.combat.heroes[ME]:
+		var u: RDUnit = sim.unit_by_id[uid]
+		if not u.alive and u.awaiting_respawn:
+			respawn_uid = uid
+			var left := float(sim.bal["respawn_auto_pick_seconds"]) - (sim.game_time - u.awaiting_since)
+			respawn_label.text = "%s READY - CHOOSE RESPAWN LANE  (auto %.0fs)" % [sim.data.hero_name(u.def_id).to_upper(), maxf(0.0, left)]
+			break
+	respawn_panel.visible = respawn_uid >= 0 and autopilot == null and sim.phase == "battle"
+
+
+func _refresh_debug() -> void:
+	var tl := sim.telemetry
+	var agg := RDTelemetry.aggregate(RDTelemetry.load_history())
+	var ai_note := ""
+	var red_ai = sim.controllers[ENEMY]
+	if red_ai != null:
+		ai_note = "Red AI: %s   last bridge call: %s" % [red_ai.personality, red_ai.last_decision_note]
+	debug_label.text = "Match %s   tick %d   seed %d\nTactical Slow: %.1f%% of ticks\nChains %d   windows %d   window timeouts %d\nTraps set %d   triggered %d   destroyed before trigger %d (%.0f%%)\nFirst boss team: %s   boss kills %s\nHero kills %s   towers destroyed %s\nDecks B/R: %d / %d   bonus draws %d / %d\n%s\n\nHISTORY (%d matches): avg %s, first-boss team win rate %s, avg slow %.1f%%, traps destroyed %.0f%%" % [
+		RDSim.fmt_time(sim.game_time), sim.tick, sim.seed_value, tl.slow_pct(), tl.chains_opened, tl.windows_opened, tl.window_timeouts,
+		tl.traps_set, tl.traps_triggered, tl.traps_destroyed_untriggered, tl.trap_destroyed_pct(),
+		"-" if tl.first_boss_team < 0 else RDSim.team_name(tl.first_boss_team), str(tl.boss_kills), str(tl.hero_kills), str(tl.towers_destroyed),
+		sim.players[0].deck.size(), sim.players[1].deck.size(), sim.players[0].bonus_draws, sim.players[1].bonus_draws, ai_note,
+		agg["matches"], RDSim.fmt_time(float(agg["avg_duration"])),
+		"n/a" if float(agg["first_boss_win_rate"]) < 0.0 else "%.0f%%" % float(agg["first_boss_win_rate"]),
+		float(agg["avg_slow_pct"]), float(agg["trap_destroyed_pct"])]
+	cap_btn.text = "Chain cap: 1 + %d responses  (toggle 2 / 3)" % sim.max_chain_responses

@@ -1,0 +1,42 @@
+{
+  "_doc": "Hero definitions. Skill 'kind' selects the effect implementation in core/rd_combat.gd. Stats grow per level above 1.",
+  "exp_curve": {"base": 120, "per_level": 80, "max_level": 10},
+  "heroes": [
+    {
+      "id": "knight", "name": "Tower-Shield Knight", "short": "KN", "role": "Tank", "color": "#4f7fd6",
+      "base": {"hp": 900, "atk": 40, "armor": 35, "range": 45, "attack_interval": 1.1, "speed": 62, "aggro": 170},
+      "growth": {"hp": 95, "atk": 4, "armor": 3.5, "cdr": 0.02},
+      "skills": [
+        {"id": "shield_wall", "name": "Shield Wall", "unlock_level": 1, "cooldown": 8, "kind": "shield_allies", "radius": 160, "base": 120, "per_level": 25, "duration": 3.0},
+        {"id": "vanguard_slam", "name": "Vanguard Slam", "unlock_level": 6, "cooldown": 14, "kind": "aoe_stun", "radius": 130, "base": 90, "per_level": 14, "stun": 1.2, "slow": 0.4, "slow_duration": 2.0}
+      ]
+    },
+    {
+      "id": "vesper", "name": "Vesper - Ring Mage", "short": "VE", "role": "Mage", "color": "#3fc6b0",
+      "base": {"hp": 600, "atk": 38, "armor": 15, "range": 140, "attack_interval": 1.2, "speed": 60, "aggro": 180},
+      "growth": {"hp": 65, "atk": 4.5, "armor": 2, "cdr": 0.02},
+      "skills": [
+        {"id": "arcane_pulse", "name": "Arcane Pulse", "unlock_level": 1, "cooldown": 6, "kind": "aoe_damage", "cast_range": 320, "radius": 90, "base": 85, "per_level": 18},
+        {"id": "resonance_ring", "name": "Resonance Ring", "unlock_level": 6, "cooldown": 13, "kind": "aoe_dot", "cast_range": 320, "radius": 110, "base": 28, "per_level": 5, "duration": 4.0}
+      ]
+    },
+    {
+      "id": "archer", "name": "Red-Scarf Archer", "short": "AR", "role": "Ranged", "color": "#d6584f",
+      "base": {"hp": 620, "atk": 46, "armor": 15, "range": 160, "attack_interval": 0.95, "speed": 63, "aggro": 190},
+      "growth": {"hp": 68, "atk": 6, "armor": 2, "cdr": 0.02},
+      "skills": [
+        {"id": "piercing_shot", "name": "Piercing Shot", "unlock_level": 1, "cooldown": 5, "kind": "nuke_lowest", "range_mult": 1.3, "base": 95, "per_level": 20},
+        {"id": "rapid_volley", "name": "Rapid Volley", "unlock_level": 6, "cooldown": 12, "kind": "self_buff", "aspd": 0.6, "pen": 30, "duration": 5.0}
+      ]
+    },
+    {
+      "id": "lantern", "name": "Lantern Support", "short": "LS", "role": "Support", "color": "#e3b34a",
+      "base": {"hp": 680, "atk": 30, "armor": 20, "range": 130, "attack_interval": 1.2, "speed": 61, "aggro": 170},
+      "growth": {"hp": 72, "atk": 3, "armor": 2.5, "cdr": 0.02},
+      "skills": [
+        {"id": "lantern_mend", "name": "Lantern Mend", "unlock_level": 1, "cooldown": 8, "kind": "heal_lowest", "radius": 320, "base": 80, "per_level": 18, "threshold": 0.75},
+        {"id": "guiding_light", "name": "Guiding Light", "unlock_level": 6, "cooldown": 15, "kind": "team_shield_reveal", "radius": 320, "base": 100, "per_level": 20, "duration": 4.0}
+      ]
+    }
+  ]
+}

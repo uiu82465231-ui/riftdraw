@@ -1,0 +1,136 @@
+class_name UIKit
+extends RefCounted
+## Shared placeholder-art palette and widget helpers (rendering layer only).
+
+const BG := Color(0.07, 0.08, 0.10)
+const PANEL := Color(0.105, 0.115, 0.145, 0.96)
+const PANEL_LIGHT := Color(0.16, 0.175, 0.215, 1.0)
+const BORDER := Color(0.30, 0.33, 0.40)
+const TEXT := Color(0.92, 0.93, 0.95)
+const MUTED := Color(0.62, 0.65, 0.72)
+const BLUE := Color(0.31, 0.58, 1.0)
+const RED := Color(1.0, 0.36, 0.31)
+const NEUTRAL := Color(0.62, 0.85, 0.40)
+const GOLD := Color(1.0, 0.80, 0.30)
+const TEAL := Color(0.25, 0.85, 0.80)
+const HP_GREEN := Color(0.36, 0.86, 0.42)
+const HP_RED := Color(0.95, 0.35, 0.30)
+const EXP := Color(0.45, 0.62, 1.0)
+const SHIELD := Color(0.95, 0.95, 1.0)
+const PURPLE := Color(0.70, 0.45, 1.0)
+
+
+static func font() -> Font:
+	return ThemeDB.fallback_font
+
+
+static func team_color(t: int) -> Color:
+	if t == 0:
+		return BLUE
+	if t == 1:
+		return RED
+	return NEUTRAL
+
+
+static func card_color(type: String) -> Color:
+	match type:
+		"hero_command":
+			return Color(0.95, 0.55, 0.20)
+		"response":
+			return Color(0.30, 0.62, 1.0)
+		"removal":
+			return Color(0.75, 0.40, 1.0)
+		"trap":
+			return Color(0.30, 0.80, 0.45)
+	return MUTED
+
+
+static func card_type_label(type: String) -> String:
+	match type:
+		"hero_command":
+			return "HERO COMMAND"
+		"response":
+			return "RESPONSE"
+		"removal":
+			return "REMOVAL"
+		"trap":
+			return "TRAP"
+	return type.to_upper()
+
+
+static func card_short(cid: String) -> String:
+	match cid:
+		"false_crossing":
+			return "FC"
+		"snare_decoy":
+			return "SD"
+	return "?"
+
+
+static func box(bg: Color, border: Color = BORDER, radius: int = 8, bw: int = 2) -> StyleBoxFlat:
+	var s := StyleBoxFlat.new()
+	s.bg_color = bg
+	s.border_color = border
+	s.set_border_width_all(bw)
+	s.set_corner_radius_all(radius)
+	s.content_margin_left = 8
+	s.content_margin_right = 8
+	s.content_margin_top = 6
+	s.content_margin_bottom = 6
+	return s
+
+
+static func make_theme() -> Theme:
+	var th := Theme.new()
+	th.default_font_size = 16
+	th.set_color("font_color", "Label", TEXT)
+	th.set_stylebox("normal", "Button", box(PANEL_LIGHT, BORDER, 6, 1))
+	th.set_stylebox("hover", "Button", box(PANEL_LIGHT.lightened(0.12), TEAL, 6, 1))
+	th.set_stylebox("pressed", "Button", box(PANEL_LIGHT.darkened(0.2), TEAL, 6, 1))
+	th.set_stylebox("disabled", "Button", box(PANEL.darkened(0.2), BORDER.darkened(0.3), 6, 1))
+	th.set_stylebox("focus", "Button", StyleBoxEmpty.new())
+	th.set_color("font_color", "Button", TEXT)
+	th.set_color("font_disabled_color", "Button", MUTED.darkened(0.3))
+	th.set_stylebox("normal", "OptionButton", box(PANEL_LIGHT, BORDER, 6, 1))
+	th.set_stylebox("hover", "OptionButton", box(PANEL_LIGHT.lightened(0.12), TEAL, 6, 1))
+	th.set_stylebox("pressed", "OptionButton", box(PANEL_LIGHT.darkened(0.2), TEAL, 6, 1))
+	th.set_stylebox("focus", "OptionButton", StyleBoxEmpty.new())
+	th.set_stylebox("panel", "PanelContainer", box(PANEL, BORDER, 10, 2))
+	th.set_stylebox("panel", "Panel", box(PANEL, BORDER, 10, 2))
+	return th
+
+
+static func button(text: String, cb: Callable, min_size: Vector2 = Vector2(0, 0)) -> Button:
+	var b := Button.new()
+	b.text = text
+	b.custom_minimum_size = min_size
+	b.focus_mode = Control.FOCUS_NONE
+	b.pressed.connect(cb)
+	return b
+
+
+static func label(text: String, size: int = 16, color: Color = TEXT) -> Label:
+	var l := Label.new()
+	l.text = text
+	l.add_theme_font_size_override("font_size", size)
+	l.add_theme_color_override("font_color", color)
+	return l
+
+
+## Draw a horizontal bar with background, fill and optional overlay (shield).
+static func bar(ci: CanvasItem, r: Rect2, frac: float, col: Color, bg: Color = Color(0, 0, 0, 0.6), overlay_frac: float = 0.0) -> void:
+	ci.draw_rect(r, bg)
+	var f := clampf(frac, 0.0, 1.0)
+	ci.draw_rect(Rect2(r.position, Vector2(r.size.x * f, r.size.y)), col)
+	if overlay_frac > 0.0:
+		var o := clampf(overlay_frac, 0.0, 1.0 - f)
+		ci.draw_rect(Rect2(r.position + Vector2(r.size.x * f, 0), Vector2(r.size.x * o, r.size.y)), SHIELD)
+
+
+static func text(ci: CanvasItem, pos: Vector2, s: String, size: int = 14, col: Color = TEXT, align: int = HORIZONTAL_ALIGNMENT_LEFT, width: float = -1.0) -> void:
+	ci.draw_string(font(), pos, s, align, width, size, col)
+
+
+static func text_outlined(ci: CanvasItem, pos: Vector2, s: String, size: int, col: Color, align: int = HORIZONTAL_ALIGNMENT_CENTER, width: float = -1.0) -> void:
+	ci.draw_string_outline(font(), pos, s, align, width, size, 4, Color(0, 0, 0, 0.85))
+	ci.draw_string(font(), pos, s, align, width, size, col)
