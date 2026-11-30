@@ -134,3 +134,49 @@ static func text(ci: CanvasItem, pos: Vector2, s: String, size: int = 14, col: C
 static func text_outlined(ci: CanvasItem, pos: Vector2, s: String, size: int, col: Color, align: int = HORIZONTAL_ALIGNMENT_CENTER, width: float = -1.0) -> void:
 	ci.draw_string_outline(font(), pos, s, align, width, size, 4, Color(0, 0, 0, 0.85))
 	ci.draw_string(font(), pos, s, align, width, size, col)
+
+
+## Role marker readable without color: Tank = shield, Mage = diamond, Ranged = arrow, Support = cross.
+static func draw_role_icon(ci: CanvasItem, c: Vector2, role: String, r: float, ring: Color) -> void:
+	ci.draw_circle(c, r + 2.5, Color(0.05, 0.06, 0.08, 0.92))
+	ci.draw_arc(c, r + 2.5, 0, TAU, 24, ring, 2.0)
+	var w := Color(0.97, 0.97, 1.0)
+	match role:
+		"Tank":
+			ci.draw_colored_polygon(PackedVector2Array([c + Vector2(-0.62, -0.62) * r, c + Vector2(0.62, -0.62) * r,
+				c + Vector2(0.62, 0.05) * r, c + Vector2(0, 0.78) * r, c + Vector2(-0.62, 0.05) * r]), w)
+		"Mage":
+			ci.draw_colored_polygon(PackedVector2Array([c + Vector2(0, -0.8) * r, c + Vector2(0.58, 0) * r,
+				c + Vector2(0, 0.8) * r, c + Vector2(-0.58, 0) * r]), w)
+			ci.draw_circle(c, r * 0.18, Color(0.05, 0.06, 0.08))
+		"Ranged":
+			ci.draw_colored_polygon(PackedVector2Array([c + Vector2(0, -0.82) * r, c + Vector2(0.6, -0.05) * r,
+				c + Vector2(-0.6, -0.05) * r]), w)
+			ci.draw_rect(Rect2(c + Vector2(-0.16, -0.1) * r, Vector2(0.32, 0.9) * r), w)
+		"Support":
+			ci.draw_rect(Rect2(c + Vector2(-0.2, -0.72) * r, Vector2(0.4, 1.44) * r), w)
+			ci.draw_rect(Rect2(c + Vector2(-0.72, -0.2) * r, Vector2(1.44, 0.4) * r), w)
+		_:
+			ci.draw_circle(c, r * 0.45, w)
+
+
+## Short status for a public Backrow entry (RDView.public_backrow): what this player is allowed to know.
+static func backrow_status(sim: RDSim, e: Dictionary) -> String:
+	if not e.get("occupied", false):
+		return "empty"
+	if e["state"] == "activated":
+		return "ACTIVATED"
+	if e["armed"]:
+		return "ARMED"
+	var t := sim.game_time
+	var need_time := float(sim.bal["trap_arm_min_seconds"]) - (t - float(e["set_time"]))
+	var eta := need_time
+	if sim.round_num <= int(e["set_round"]):
+		eta = maxf(need_time, sim.round_time_left())
+	return "arms in %ds" % int(ceil(maxf(eta, 0.0)))
+
+
+static func backrow_card_label(sim: RDSim, e: Dictionary) -> String:
+	if not e.get("occupied", false):
+		return "-"
+	return sim.data.card_name(e["card_id"]) if e["known"] else "Face-down card"

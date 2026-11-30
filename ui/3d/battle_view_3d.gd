@@ -48,6 +48,13 @@ var _fitted := false
 var _drag := false
 var _time := 0.0
 var last_click_screen := Vector2(-1, -1)
+## Pin <-> Backrow linking: hover_pin is what the mouse is over on the map; highlight_pin is the
+## (team, slot) the HUD wants emphasised (set by BattleScreen from map OR Backrow hover).
+var hover_pin := Vector2i(-1, -1)
+var highlight_pin := Vector2i(-1, -1)
+## Tutorial hints (no effect when -1).
+var tutorial_bridge: int = -1
+var tutorial_hero_uid: int = -1
 
 
 func _ready() -> void:
@@ -231,6 +238,7 @@ func world_to_screen(p: Vector2, y: float = 0.0) -> Vector2:
 func _gui_input(event: InputEvent) -> void:
 	if event is InputEventMouseMotion:
 		hover_world = screen_to_world(event.position)
+		hover_pin = pin_at_screen(event.position)
 		if _drag:
 			_pan(Vector2(-event.relative.x, -event.relative.y) * cam_dist * 0.0012)
 			_apply_camera()
@@ -300,6 +308,28 @@ func pin_pos(team: int, bridge: int) -> Vector2:
 	var b: Vector2 = sim.map.bridges[bridge]["pos"]
 	var d := (sim.map.river_b - sim.map.river_a).normalized()
 	return b + river_normal(team) * 62.0 - d * 30.0
+
+
+func pin_screen(team: int, slot: int) -> Vector2:
+	var tr = sim.players[team].backrow[slot]
+	if tr == null:
+		return Vector2(-9999, -9999)
+	return world_to_screen(pin_pos(team, int(tr["bridge"])), 0.42)
+
+
+## (team, slot) of the pin under a screen point, or (-1, -1).
+func pin_at_screen(sp: Vector2) -> Vector2i:
+	var best := Vector2i(-1, -1)
+	var best_d := 30.0
+	for team in 2:
+		for slot in sim.players[team].backrow.size():
+			if sim.players[team].backrow[slot] == null:
+				continue
+			var d := pin_screen(team, slot).distance_to(sp)
+			if d < best_d:
+				best_d = d
+				best = Vector2i(team, slot)
+	return best
 
 
 func pick_pin(world_pos: Vector2, team: int) -> int:
@@ -573,7 +603,11 @@ func _sync_pins() -> void:
 			var m: StandardMaterial3D = p["mat"]
 			m.albedo_color = Color(col, 0.95)
 			m.emission = col
+			var hl := highlight_pin == Vector2i(team, slot)
 			m.emission_energy_multiplier = 3.5 if (target_mode == "enemy_backrow" and team != my_team) else 2.6
+			if hl:
+				m.emission_energy_multiplier = 5.0
+			gem.scale = Vector3.ONE * (1.6 if hl else 1.0)
 			# tether from pin base to the bridge deck
 			var bridge3 := map3d.to3(sim.map.bridges[b]["pos"], 0.1) - root.position
 			var tether: MeshInstance3D = p["tether"]
@@ -685,6 +719,10 @@ func _sync_chain_and_targeting() -> void:
 			for u in sim.units:
 				if u.alive and u.is_structure() and u.team != my_team and (u.kind == "tower" or sim.combat.base_vulnerable(u.team)) and units.has(u.uid):
 					tw.append([(units[u.uid]["holder"] as Node3D).position + Vector3(0, 0.02, 0), 0.5, Color(1, 0.4, 0.3)])
+	if tutorial_bridge >= 0:
+		tw.append([map3d.to3(sim.map.bridges[tutorial_bridge]["pos"], 0.14), (sim.map.bridge_radius + 14.0 + sin(_time * 5.0) * 6.0) * WorldMap3D.S, Color(1.0, 0.85, 0.25)])
+	if tutorial_hero_uid >= 0 and units.has(tutorial_hero_uid) and sim.unit(tutorial_hero_uid).alive:
+		tw.append([(units[tutorial_hero_uid]["holder"] as Node3D).position + Vector3(0, 0.02, 0), 0.30 + sin(_time * 5.0) * 0.03, Color(1.0, 0.85, 0.25)])
 	_pool(target_fx, tw, false)
 	hover_ring.visible = target_mode == "area"
 	if hover_ring.visible:
@@ -772,22 +810,28 @@ func _draw_overlay() -> void:
 				UIKit.text_outlined(o, p + Vector2(0, -12), "RIFT WARDEN", 10, UIKit.PURPLE.lightened(0.3))
 			"hero":
 				_draw_hero_overlay(o, u, p)
-	# pins labels
+	# pins: chip with the REAL Backrow slot number + what this player may know (public view)
 	for team in 2:
-		var pl: RDPlayer = sim.players[team]
-		for slot in pl.backrow.size():
-			var tr = pl.backrow[slot]
-			if tr == null:
+		var entries: Array = RDView.public_backrow(sim, my_team, team)
+		for e in entries:
+			if not e["occupied"]:
 				continue
-			var p3 := map3d.to3(pin_pos(team, int(tr["bridge"])), 0.62)
+			var slot := int(e["slot"])
+			var p3 := map3d.to3(pin_pos(team, int(e["bridge"])), 0.66)
 			if cam.is_position_behind(p3):
 				continue
 			var sp := cam.unproject_position(p3)
-			var known: bool = team == my_team or tr["revealed"]
-			var label := "%d %s" % [slot + 1, UIKit.card_short(tr["id"]) if known else "?"]
-			UIKit.text_outlined(o, sp, label, 12, Color(1, 1, 0.8) if known else Color.WHITE)
-			if team == my_team and sim.cards.is_armed(tr):
-				UIKit.text_outlined(o, sp + Vector2(0, 12), "armed", 9, UIKit.GOLD)
+			var hl := highlight_pin == Vector2i(team, slot)
+			var col := UIKit.team_color(team)
+			var r := 12.0 if hl else 10.0
+			o.draw_circle(sp, r + 2, Color(0, 0, 0, 0.85))
+			o.draw_circle(sp, r, col.darkened(0.15))
+			o.draw_arc(sp, r + 2, 0, TAU, 24, Color(0.6, 1, 1) if hl else Color(1, 1, 1, 0.8), 2.0)
+			UIKit.text(o, sp + Vector2(-r, 5), str(slot + 1), 14 if hl else 13, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER, r * 2)
+			var tag := UIKit.card_short(e["card_id"]) if e["known"] else "?"
+			UIKit.text_outlined(o, sp + Vector2(r + 10, 5), tag, 12, Color(1, 1, 0.75) if e["known"] else Color.WHITE)
+			if hl:
+				_draw_pin_card(o, sp, team, e)
 	# bridge names + boss timer
 	if show_zones:
 		for b in sim.map.bridges:
@@ -809,6 +853,25 @@ func _draw_overlay() -> void:
 		UIKit.text_outlined(o, cam.unproject_position(p3) + Vector2(0, -30.0 * k), String(f["text"]), int(f["size"]), c)
 
 
+## Info card for a highlighted pin: slot, owner, crossing, and only the card info the rules expose.
+func _draw_pin_card(o: Control, sp: Vector2, team: int, e: Dictionary) -> void:
+	var lines: Array = [
+		"BACKROW %d  -  %s" % [int(e["slot"]) + 1, "YOURS" if team == my_team else "ENEMY"],
+		UIKit.backrow_card_label(sim, e),
+		"%s  -  %s" % [e["bridge_name"], UIKit.backrow_status(sim, e)],
+	]
+	if team != my_team and not e["known"]:
+		lines.append("Hidden until it triggers or is revealed")
+	var w := 250.0
+	var h := 18.0 * lines.size() + 12.0
+	var pos := sp + Vector2(18, -h - 8)
+	pos.x = clampf(pos.x, 4.0, size.x - w - 4.0)
+	pos.y = clampf(pos.y, 4.0, size.y - h - 4.0)
+	o.draw_style_box(UIKit.box(Color(0.05, 0.06, 0.09, 0.94), UIKit.team_color(team), 6, 2), Rect2(pos, Vector2(w, h)))
+	for i in lines.size():
+		UIKit.text(o, pos + Vector2(10, 20 + i * 18), String(lines[i]), 13 if i == 0 else 12, UIKit.TEXT if i > 0 else UIKit.team_color(team).lightened(0.4), HORIZONTAL_ALIGNMENT_LEFT, w - 16)
+
+
 func _draw_hero_overlay(o: Control, u: RDUnit, p: Vector2) -> void:
 	var t := sim.game_time
 	var bw := 46.0
@@ -822,6 +885,7 @@ func _draw_hero_overlay(o: Control, u: RDUnit, p: Vector2) -> void:
 	o.draw_circle(lp, 8.5, UIKit.GOLD if lv6 else Color(0.12, 0.12, 0.18))
 	o.draw_arc(lp, 8.5, 0, TAU, 20, UIKit.team_color(u.team), 1.8)
 	UIKit.text(o, lp + Vector2(-8.5, 4.5), str(u.level), 11, Color.BLACK if lv6 else Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER, 17)
+	UIKit.draw_role_icon(o, top + Vector2(bw + 11, 4), String(sim.data.heroes[u.def_id]["role"]), 7.5, UIKit.team_color(u.team))
 	var y := -16.0
 	if u.stun_until > t:
 		UIKit.text_outlined(o, p + Vector2(0, y), "STUN", 10, Color(1, 1, 0.4))

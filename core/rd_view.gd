@@ -6,6 +6,27 @@ extends RefCounted
 ## Face-down trap identities and the enemy hand are never included.
 
 
+## Backrow of `owner` as `viewer` is allowed to see it. Slot numbers are the real Backrow slot
+## indices (the same numbers the map pins and the HUD show), independent of which crossing a card
+## guards. Card identity is included only for the owner or once the rules revealed it; arming state
+## is derivable from public info (set round + set time) so it is shared with both players.
+static func public_backrow(sim, viewer: int, owner: int) -> Array:
+	var out: Array = []
+	var pl: RDPlayer = sim.players[owner]
+	for i in pl.backrow.size():
+		var tr = pl.backrow[i]
+		if tr == null:
+			out.append({"slot": i, "occupied": false})
+			continue
+		var known: bool = viewer == owner or bool(tr["revealed"])
+		var b := int(tr["bridge"])
+		out.append({"slot": i, "occupied": true, "bridge": b, "bridge_name": String(sim.map.bridges[b]["name"]),
+			"set_time": float(tr["set_time"]), "set_round": int(tr["set_round"]), "state": tr["state"],
+			"armed": sim.cards.is_armed(tr), "known": known, "revealed": bool(tr["revealed"]),
+			"card_id": String(tr["id"]) if known else ""})
+	return out
+
+
 static func build(sim, team: int) -> Dictionary:
 	var me: RDPlayer = sim.players[team]
 	var en: RDPlayer = sim.players[1 - team]
@@ -35,15 +56,7 @@ static func build(sim, team: int) -> Dictionary:
 	v["legal_response"] = cards.chain_active() and cards.priority == team and cards.has_legal_response(team)
 	v["free_bridges"] = cards.free_bridges(team)
 	# --- opponent public state
-	var eb: Array = []
-	for i in en.backrow.size():
-		var tr = en.backrow[i]
-		if tr == null:
-			eb.append({"slot": i, "occupied": false})
-		else:
-			eb.append({"slot": i, "occupied": true, "bridge": int(tr["bridge"]), "set_time": float(tr["set_time"]),
-				"set_round": int(tr["set_round"]), "state": tr["state"],
-				"card_id": String(tr["id"]) if tr["revealed"] else ""})
+	var eb: Array = public_backrow(sim, team, 1 - team)
 	v["enemy"] = {
 		"hand_count": en.hand.size(),
 		"deck_count": en.deck.size(),
