@@ -48,7 +48,7 @@ pins), so all card targeting works exactly as in 2D. The Deploy screen keeps the
 
 ```powershell
 # regenerate the placeholder model scenes
-& "D:\Godot_v4.7.2-stable_win64.exe\Godot_v4.7.2-stable_win64_console.exe" --headless --path D:\Projectsiftdraw -s res://tools/build_models.gd
+& "D:\Godot_v4.7.2-stable_win64.exe\Godot_v4.7.2-stable_win64_console.exe" --headless --path D:\Projects\riftdraw -s res://tools/build_models.gd
 ```
 
 ## Controls
