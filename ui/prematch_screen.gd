@@ -1,12 +1,16 @@
 class_name PrematchScreen
 extends Control
-## Deploy Heroes: choose each hero's starting lane (Top / Mid / Bot / Jungle) and Auto-Buy Build Path,
-## pick AI personality, chain cap and pacing mode, then Confirm Lineup.
+## Start + Deploy screen. Pick a lane per hero and Confirm Lineup to play, or start the optional
+## Tutorial. Build Paths, Seed, Chain Cap, pacing, bot personality and spectating live under Advanced.
+## tutorial_mode = Tutorial step 1/5: choose the Knight's lane only, others use recommended lanes.
 
 signal confirmed(settings: Dictionary)
+signal tutorial_requested
+signal skip_requested
 
 const LANES := ["top", "mid", "bot", "jungle"]
 
+var tutorial_mode: bool = false
 var data: RDData
 var preview_sim: RDSim
 var map_view: MapView
@@ -18,6 +22,11 @@ var mode_opt: OptionButton
 var seed_box: SpinBox
 var auto_check: CheckBox
 var path_labels: Dictionary = {}
+var path_rows: Array = []
+var advanced_box: Control
+var advanced_btn: Button
+var confirm_btn: Button
+var lane_buttons: Dictionary = {}
 
 
 func _ready() -> void:
@@ -25,15 +34,19 @@ func _ready() -> void:
 	theme = UIKit.make_theme()
 	data = RDData.load_default()
 	preview_sim = RDSim.new(data, {"seed": 1, "spawn_waves": false})
+	if tutorial_mode:
+		lineup["knight"] = ""
 	var bg := ColorRect.new()
 	bg.color = UIKit.BG
 	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
 	add_child(bg)
 
-	var title := UIKit.label("RIFTDRAW  -  DEPLOY HEROES", 34, UIKit.GOLD)
+	var title := UIKit.label("RIFTDRAW  -  TUTORIAL 1/5: DEPLOY" if tutorial_mode else "RIFTDRAW  -  DEPLOY HEROES", 34, UIKit.GOLD)
 	title.position = Vector2(40, 18)
 	add_child(title)
-	var sub := UIKit.label("Choose a starting lane and Auto-Buy Build Path for each hero, then Confirm Lineup.  Phase 1 prototype - single-player vs Fair Utility AI.", 15, UIKit.MUTED)
+	var sub_text := "Pick a lane for the Tower-Shield Knight (Tank), then press Confirm Lineup. The other heroes use recommended lanes." if tutorial_mode \
+		else "Pick a lane for each hero, then Confirm Lineup. New here? Start the 3-minute Tutorial."
+	var sub := UIKit.label(sub_text, 17, UIKit.TEAL if tutorial_mode else UIKit.MUTED)
 	sub.position = Vector2(42, 66)
 	add_child(sub)
 
@@ -51,16 +64,46 @@ func _ready() -> void:
 	side.custom_minimum_size = Vector2(690, 0)
 	side.add_theme_constant_override("separation", 8)
 	add_child(side)
+
+	if not tutorial_mode:
+		var tut := UIKit.button("TUTORIAL  (about 3 min)", func(): tutorial_requested.emit(), Vector2(690, 52))
+		tut.add_theme_font_size_override("font_size", 20)
+		tut.add_theme_stylebox_override("normal", UIKit.box(Color(0.10, 0.28, 0.30), UIKit.TEAL, 10, 2))
+		side.add_child(tut)
+
 	for hid in data.hero_order:
 		side.add_child(_hero_row(hid))
 
+	if not tutorial_mode:
+		advanced_btn = UIKit.button("Advanced options  >", _toggle_advanced, Vector2(690, 34))
+		side.add_child(advanced_btn)
+		advanced_box = _build_advanced()
+		advanced_box.visible = false
+		side.add_child(advanced_box)
+
+	confirm_btn = UIKit.button("CONFIRM LINEUP", _confirm, Vector2(690, 70))
+	confirm_btn.add_theme_font_size_override("font_size", 26)
+	confirm_btn.add_theme_stylebox_override("normal", UIKit.box(Color(0.45, 0.25, 0.12), UIKit.GOLD, 10, 2))
+	side.add_child(confirm_btn)
+	if tutorial_mode:
+		var skip := UIKit.button("Skip tutorial", func(): skip_requested.emit(), Vector2(690, 40))
+		side.add_child(skip)
+	_update_confirm()
+
+	var rules := UIKit.label("Win: destroy one enemy Outer Tower to expose their Inner Base, then break it - or win when the enemy must draw from an empty deck.\nEvery 45s both players draw 1. Every 2 cards you play draw 1 more. Max hand 7.", 14, UIKit.MUTED)
+	rules.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	rules.position = Vector2(40, 820)
+	rules.size = Vector2(1120, 80)
+	add_child(rules)
+
+
+func _build_advanced() -> Control:
 	var settings := PanelContainer.new()
-	side.add_child(settings)
 	var g := GridContainer.new()
 	g.columns = 2
 	g.add_theme_constant_override("h_separation", 16)
 	settings.add_child(g)
-	g.add_child(UIKit.label("AI personality", 15))
+	g.add_child(UIKit.label("Bot personality", 15))
 	ai_opt = OptionButton.new()
 	for k in ["Counter (holds responses)", "Rusher (lane pressure)", "Trapper (sets + bait)"]:
 		ai_opt.add_item(k)
@@ -68,12 +111,12 @@ func _ready() -> void:
 	g.add_child(UIKit.label("Chain cap", 15))
 	cap_opt = OptionButton.new()
 	cap_opt.add_item("1 opener + 2 responses (default)")
-	cap_opt.add_item("1 opener + 3 responses (A/B)")
+	cap_opt.add_item("1 opener + 3 responses (A/B test)")
 	g.add_child(cap_opt)
 	g.add_child(UIKit.label("Chain pacing", 15))
 	mode_opt = OptionButton.new()
 	mode_opt.add_item("Tactical Slow (4s window, x0.25)")
-	mode_opt.add_item("Tutorial / Easy (full pause, 12s)")
+	mode_opt.add_item("Easy (full pause, 12s)")
 	g.add_child(mode_opt)
 	g.add_child(UIKit.label("Seed", 15))
 	seed_box = SpinBox.new()
@@ -85,31 +128,30 @@ func _ready() -> void:
 	auto_check = CheckBox.new()
 	auto_check.text = "Autopilot Blue (watch AI vs AI)"
 	g.add_child(auto_check)
+	return settings
 
-	var go := UIKit.button("CONFIRM LINEUP", _confirm, Vector2(690, 70))
-	go.add_theme_font_size_override("font_size", 26)
-	go.add_theme_stylebox_override("normal", UIKit.box(Color(0.45, 0.25, 0.12), UIKit.GOLD, 10, 2))
-	side.add_child(go)
 
-	var rules := UIKit.label("Win: destroy the enemy Inner Base (protected until one of its Outer Towers falls) - or make the enemy draw from an empty deck.\nEvery 45s both players draw 1. Every 2 cards you play draw 1 more. Max hand 7.", 13, UIKit.MUTED)
-	rules.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	rules.position = Vector2(40, 820)
-	rules.size = Vector2(1120, 80)
-	add_child(rules)
+func _toggle_advanced() -> void:
+	advanced_box.visible = not advanced_box.visible
+	for r in path_rows:
+		r.visible = advanced_box.visible
+	advanced_btn.text = "Advanced options  v" if advanced_box.visible else "Advanced options  >"
 
 
 func _hero_row(hid: String) -> Control:
 	var d: Dictionary = data.heroes[hid]
+	var locked := tutorial_mode and hid != "knight"
 	var pc := PanelContainer.new()
 	var v := VBoxContainer.new()
 	pc.add_child(v)
 	var h := HBoxContainer.new()
 	h.add_theme_constant_override("separation", 6)
 	v.add_child(h)
-	var name := UIKit.label("%s  (%s)" % [d["name"], d["role"]], 16, Color(String(d["color"])).lightened(0.3))
+	var name := UIKit.label("%s  (%s)%s" % [d["name"], d["role"], "  - recommended" if locked else ""], 16, Color(String(d["color"])).lightened(0.3))
 	name.custom_minimum_size = Vector2(290, 0)
 	h.add_child(name)
 	var group := ButtonGroup.new()
+	lane_buttons[hid] = []
 	for ln in LANES:
 		var b := Button.new()
 		b.text = ln.to_upper()
@@ -118,10 +160,14 @@ func _hero_row(hid: String) -> Control:
 		b.focus_mode = Control.FOCUS_NONE
 		b.custom_minimum_size = Vector2(86, 30)
 		b.button_pressed = lineup[hid] == ln
-		b.pressed.connect(func(): lineup[hid] = ln; map_view.queue_redraw())
+		b.disabled = locked
+		b.pressed.connect(func(): lineup[hid] = ln; map_view.queue_redraw(); _update_confirm())
 		h.add_child(b)
+		lane_buttons[hid].append(b)
 	var h2 := HBoxContainer.new()
+	h2.visible = false
 	v.add_child(h2)
+	path_rows.append(h2)
 	h2.add_child(UIKit.label("Build path:", 13, UIKit.MUTED))
 	var opt := OptionButton.new()
 	opt.focus_mode = Control.FOCUS_NONE
@@ -134,7 +180,7 @@ func _hero_row(hid: String) -> Control:
 	opt.item_selected.connect(func(i): paths[hid] = i; _update_path_label(hid))
 	_update_path_label(hid)
 	var sk: Array = d["skills"]
-	v.add_child(UIKit.label("S1 %s (Lv.1, %ds)   S2 %s (Lv.6, %ds)" % [sk[0]["name"], int(sk[0]["cooldown"]), sk[1]["name"], int(sk[1]["cooldown"])], 12, UIKit.MUTED))
+	v.add_child(UIKit.label("S1 %s (Lv.1)   S2 %s (Lv.6)" % [sk[0]["name"], sk[1]["name"]], 12, UIKit.MUTED))
 	return pc
 
 
@@ -145,7 +191,32 @@ func _update_path_label(hid: String) -> void:
 	path_labels[hid].text = "  " + "  >  ".join(names)
 
 
+func _update_confirm() -> void:
+	if confirm_btn == null:
+		return
+	var ready := true
+	for hid in data.hero_order:
+		if not String(lineup[hid]) in LANES:
+			ready = false
+	confirm_btn.disabled = not ready
+	confirm_btn.text = "CONFIRM LINEUP" if ready else "PICK A LANE FOR THE KNIGHT"
+
+
+func choose_lane(hid: String, lane: String) -> void:
+	## Same as clicking the lane button (used by tests / automation).
+	var i := LANES.find(lane)
+	if i >= 0:
+		(lane_buttons[hid][i] as Button).button_pressed = true
+		lineup[hid] = lane
+		_update_confirm()
+
+
 func _confirm() -> void:
+	if confirm_btn.disabled:
+		return
+	if tutorial_mode:
+		confirmed.emit({"tutorial": true, "lineup": lineup.duplicate()})
+		return
 	var pers: String = ["counter", "rusher", "trapper"][ai_opt.selected]
 	confirmed.emit({
 		"lineup": lineup.duplicate(),

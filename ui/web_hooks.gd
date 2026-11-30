@@ -8,6 +8,7 @@ extends RefCounted
 ##   ?speed=4       battle speed multiplier (1, 2, 4, 8 ... capped at 16)
 ##   ?seed=123      match seed          ?ai=rusher|trapper|counter   Red AI personality
 ##   ?cap=3         chain cap 1+3 (default 1+2)         ?pause=1  full-pause chains
+##   ?tutorial=1    open the tutorial directly
 ##
 ## Read-only state hook, refreshed every ~0.5s while a match is on screen:
 ##   window.riftdrawDebug      -> object snapshot (see snapshot())
@@ -104,13 +105,15 @@ static func snapshot(sim: RDSim, speed: float = 1.0, paused: bool = false) -> Di
 
 
 ## Call every frame; publishes window.riftdrawDebug on web every PUBLISH_INTERVAL seconds.
-static func tick(sim: RDSim, delta: float, speed: float, paused: bool) -> void:
+static func tick(sim: RDSim, delta: float, speed: float, paused: bool, extra: Dictionary = {}) -> void:
 	if not is_web():
 		return
 	_accum += delta
 	if _accum < PUBLISH_INTERVAL:
 		return
 	_accum = 0.0
-	var json := JSON.stringify(snapshot(sim, speed, paused))
+	var snap := snapshot(sim, speed, paused)
+	snap.merge(extra, true)
+	var json := JSON.stringify(snap)
 	JavaScriptBridge.eval("window.riftdrawDebug = Object.freeze(JSON.parse(%s)); window.riftdrawDebugJSON = %s;" % [
 		JSON.stringify(json), JSON.stringify(json)], true)

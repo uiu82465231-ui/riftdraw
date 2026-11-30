@@ -46,6 +46,16 @@ var discard_label: Label
 var hand_sig: String = ""
 var debug_t: float = 0.0
 var log_count: int = -1
+var response_bar: HudWidgets.ResponseBar
+var tutorial: TutorialDirector = null
+var _chain_sig: String = ""
+
+
+## Optional tutorial overlay (TutorialDirector). Tutorial matches never write telemetry history.
+func attach_tutorial(d: TutorialDirector) -> void:
+	tutorial = d
+	saved_telemetry = true
+	add_child(d)
 
 
 func start(p_sim: RDSim, p_autopilot: bool) -> void:
@@ -146,7 +156,6 @@ func _build() -> void:
 	backrow_view.sim = sim
 	backrow_view.position = Vector2(336, 842)
 	backrow_view.size = Vector2(900, 48)
-	backrow_view.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(backrow_view)
 	hand_box = HBoxContainer.new()
 	hand_box.position = Vector2(336, 896)
@@ -169,9 +178,17 @@ func _build() -> void:
 	status_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	add_child(status_label)
 
+	response_bar = HudWidgets.ResponseBar.new()
+	response_bar.sim = sim
+	response_bar.my_team = ME
+	response_bar.position = Vector2(336, 738)
+	response_bar.size = Vector2(1086, 98)
+	response_bar.pass_pressed.connect(_on_pass)
+	add_child(response_bar)
+
 	# overlays
 	toast_label = UIKit.label("", 18, Color(1, 0.9, 0.6))
-	toast_label.position = Vector2(334, 790)
+	toast_label.position = Vector2(334, 700)
 	toast_label.size = Vector2(1252, 30)
 	toast_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	toast_label.add_theme_constant_override("outline_size", 6)
@@ -284,7 +301,7 @@ func _process(delta: float) -> void:
 			acc = 0.0
 	_drain_events()
 	_refresh(delta)
-	WebHooks.tick(sim, delta, speed, paused)
+	WebHooks.tick(sim, delta, speed, paused, tutorial.telemetry_extra() if tutorial else {"mode": "match"})
 
 
 func _set_speed(s: float) -> void:
@@ -338,6 +355,11 @@ func _unhandled_key_input(event: InputEvent) -> void:
 
 func _submit(cmd: Dictionary) -> Dictionary:
 	cmd["team"] = ME
+	if tutorial:
+		var why := tutorial.filter_command(cmd)
+		if why != "":
+			toast(why)
+			return RDSim.fail(why)
 	var r := sim.submit(cmd)
 	if not r["ok"]:
 		toast(r["reason"])
@@ -356,6 +378,11 @@ func _on_card_clicked(uid: int) -> void:
 		return
 	var pl: RDPlayer = sim.players[ME]
 	var def: Dictionary = sim.data.cards[pl.hand[pl.hand_index(uid)]["id"]]
+	if tutorial:
+		var why := tutorial.filter_select(String(def["id"]))
+		if why != "":
+			toast(why)
+			return
 	selected_uid = uid
 	selected_mode = String(def["target"])
 	map_view.target_mode = selected_mode
@@ -480,6 +507,8 @@ func _drain_events() -> void:
 	var evs: Array = sim.events
 	sim.events = []
 	for e in evs:
+		if tutorial:
+			tutorial.on_event(e)
 		match String(e["type"]):
 			"link_resolved":
 				map_view.add_fx(_event_pos(e), "%s: %s" % [sim.data.card_name(e["card"]), e["text"]], UIKit.team_color(int(e["owner"])).lightened(0.3), 2.0, 15)
@@ -554,8 +583,10 @@ func _refresh(delta: float) -> void:
 		RDSim.fmt_time(sim.game_time), sim.round_num, int(ceil(sim.round_time_left())), int(me.gold), buff,
 		"PAUSED" if paused else "x%d" % int(speed), "   AUTOPILOT" if autopilot != null else ""]
 	discard_label.text = "Played / Discard: %d     Relief: %s" % [me.discard.size(), "available" if sim.cards.relief_available(ME) else ("used" if me.relief_round == sim.round_num else "-")]
+	_refresh_chain_state()
 	_refresh_hand()
 	_refresh_chain_controls()
+	_refresh_pin_links()
 	_refresh_respawn()
 	toast_t -= delta
 	toast_label.visible = toast_t > 0.0
@@ -569,6 +600,34 @@ func _refresh(delta: float) -> void:
 	if debug_panel.visible and debug_t <= 0.0:
 		debug_t = 0.25
 		_refresh_debug()
+
+
+## When the window times out, priority flips, or the Chain ends, drop any half-made selection.
+func _refresh_chain_state() -> void:
+	var c := sim.cards
+	var sig := "%d|%d|%d|%s" % [c.chain_id, c.chain.size(), c.priority, str(c.chain_active())]
+	if sig != _chain_sig:
+		_chain_sig = sig
+		if selected_uid >= 0:
+			_cancel_target()
+
+
+## Pin <-> Backrow linking, both directions: hovering either side highlights its partner.
+func _refresh_pin_links() -> void:
+	var hl := Vector2i(-1, -1)
+	if map_view.hover_pin.x >= 0:
+		hl = map_view.hover_pin
+	elif backrow_view.hover_slot >= 0:
+		hl = Vector2i(ME, backrow_view.hover_slot)
+	elif enemy_panel.hover_slot >= 0:
+		hl = Vector2i(ENEMY, enemy_panel.hover_slot)
+	elif tutorial and tutorial.force_highlight.x >= 0:
+		hl = tutorial.force_highlight
+	if hl.x >= 0 and sim.players[hl.x].backrow[hl.y] == null:
+		hl = Vector2i(-1, -1)
+	map_view.highlight_pin = hl
+	backrow_view.highlight_slot = hl.y if hl.x == ME else -1
+	enemy_panel.highlight_slot = hl.y if hl.x == ENEMY else -1
 
 
 func _refresh_hand() -> void:
@@ -599,6 +658,7 @@ func _refresh_hand() -> void:
 		cvv.selected = cvv.uid == selected_uid
 		var h := String(cvv.def.get("hero", ""))
 		cvv.relief_ok = h != "" and not sim.combat.hero_alive(ME, h) and sim.cards.relief_available(ME)
+		cvv.tutorial_glow = tutorial != null and tutorial.glow_card_id == cvv.card_id
 		cvv.queue_redraw()
 
 
@@ -620,6 +680,16 @@ func _refresh_chain_controls() -> void:
 	elif c.chain_active():
 		lines.append("Enemy is deciding on a response...")
 	status_label.text = "\n".join(lines)
+	var names: Array = []
+	if my_window:
+		for cv in hand_box.get_children():
+			if not cv.is_queued_for_deletion() and (cv as CardView).playable:
+				names.append(String((cv as CardView).def["name"]))
+	response_bar.playable_names = names
+	response_bar.targeting_text = "" if selected_mode == "" else {"area": "Click an area on the map", "ally_hero": "Click a friendly hero (map or left panel)",
+		"enemy_hero": "Click an enemy hero", "bridge": "Click a glowing bridge / ford to Set the trap",
+		"enemy_backrow": "Click an enemy pin on the map or an enemy Backrow slot (right panel)",
+		"enemy_structure": "Click an enemy Tower / Base"}.get(selected_mode, selected_mode) + "   (Esc / right-click cancels)"
 	hint_label.text = "Click a card, then its target. Keys 1-7 select cards, Space passes, P pauses. Hero Commands need their hero alive (8s per-hero cooldown). Traps are Set on a bridge/ford (1 per bridge). Right-click a dead hero's card for Relief (+1, once per Round)."
 
 
