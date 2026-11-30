@@ -12,6 +12,7 @@ var playable: bool = false
 var selected: bool = false
 var relief_ok: bool = false
 var hotkey: String = ""
+var tutorial_glow: bool = false
 var _hover: bool = false
 
 
@@ -43,6 +44,8 @@ func _draw() -> void:
 	var border := tc if playable else UIKit.BORDER
 	if selected:
 		border = Color(1, 1, 0.6)
+	if tutorial_glow and not selected:
+		border = Color(1.0, 0.85, 0.25).lerp(Color.WHITE, 0.5 + 0.5 * sin(Time.get_ticks_msec() / 160.0))
 	draw_style_box(UIKit.box(Color(0.13, 0.14, 0.18) if playable else Color(0.10, 0.10, 0.12), border, 10, 3 if (playable or selected) else 1), r)
 	# art band
 	var art := Rect2(r.position + Vector2(8, 30), Vector2(r.size.x - 16, 54))

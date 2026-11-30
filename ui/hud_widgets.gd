@@ -69,6 +69,7 @@ class HeroPanel extends Control:
 		draw_circle(pc, 26, UIKit.BLUE)
 		draw_circle(pc, 23, hc.darkened(0.2) if u.alive else Color(0.25, 0.25, 0.28))
 		UIKit.text_outlined(self, pc + Vector2(0, 6), String(d["short"]), 16, Color.WHITE)
+		UIKit.draw_role_icon(self, pc + Vector2(-20, -22), String(d["role"]), 8.0, UIKit.BLUE)
 		var lv6 := u.level >= 6
 		draw_circle(pc + Vector2(20, 20), 11, UIKit.GOLD if lv6 else Color(0.15, 0.15, 0.2))
 		draw_arc(pc + Vector2(20, 20), 11, 0, TAU, 20, UIKit.GOLD, 1.5)
@@ -180,49 +181,84 @@ class DeckWidget extends Control:
 
 
 class BackrowView extends Control:
+	## Own Backrow (5 slots). Slot numbers = real Backrow slot = the number on the map pin.
 	var sim: RDSim
 	var team: int = 0
+	var hover_slot: int = -1
+	var highlight_slot: int = -1
+
+	func _ready() -> void:
+		mouse_filter = Control.MOUSE_FILTER_PASS
+		mouse_exited.connect(func(): hover_slot = -1)
+
+	func slot_rect(slot: int) -> Rect2:
+		var w := (size.x - 4 * 6) / 5.0
+		return Rect2(slot * (w + 6), 0, w, size.y)
+
+	func _gui_input(event: InputEvent) -> void:
+		if event is InputEventMouseMotion:
+			hover_slot = -1
+			for slot in 5:
+				if slot_rect(slot).has_point(event.position):
+					hover_slot = slot
 
 	func _process(_d: float) -> void:
 		queue_redraw()
 
 	func _draw() -> void:
-		var pl: RDPlayer = sim.players[team]
-		var w := (size.x - 4 * 6) / 5.0
-		for slot in pl.backrow.size():
-			var r := Rect2(slot * (w + 6), 0, w, size.y)
-			var tr = pl.backrow[slot]
-			if tr == null:
+		var entries: Array = RDView.public_backrow(sim, team, team)
+		for e in entries:
+			var slot := int(e["slot"])
+			var r := slot_rect(slot)
+			var w := r.size.x
+			var hl: bool = slot == highlight_slot and e["occupied"]
+			if not e["occupied"]:
 				draw_style_box(UIKit.box(Color(0.1, 0.12, 0.14, 0.6), UIKit.TEAL.darkened(0.5), 8, 1), r)
-				UIKit.text(self, r.position + Vector2(8, 20), "Backrow %d" % (slot + 1), 12, UIKit.MUTED)
-				UIKit.text(self, r.position + Vector2(8, 38), "empty", 11, UIKit.MUTED.darkened(0.3))
-			else:
-				var act: bool = tr["state"] == "activated"
-				draw_style_box(UIKit.box(Color(0.12, 0.22, 0.16), Color(1, 0.9, 0.3) if act else UIKit.card_color("trap"), 8, 2), r)
-				UIKit.text(self, r.position + Vector2(8, 18), "%d  %s" % [slot + 1, sim.data.card_name(tr["id"])], 12, Color.WHITE, HORIZONTAL_ALIGNMENT_LEFT, w - 12)
-				var armed := sim.cards.is_armed(tr)
-				UIKit.text(self, r.position + Vector2(8, 36), "-> %s  %s" % [sim.map.bridges[int(tr["bridge"])]["name"], "ARMED" if armed else "arming"], 10, UIKit.GOLD if armed else UIKit.MUTED, HORIZONTAL_ALIGNMENT_LEFT, w - 12)
-				if tr["revealed"]:
-					UIKit.text(self, r.position + Vector2(w - 60, 18), "revealed", 9, UIKit.HP_RED)
+				UIKit.text(self, r.position + Vector2(8, 20), "Backrow %d" % (slot + 1), 13, UIKit.MUTED)
+				UIKit.text(self, r.position + Vector2(8, 39), "empty", 12, UIKit.MUTED.darkened(0.3))
+				continue
+			var act: bool = e["state"] == "activated"
+			var border: Color = Color(1, 0.9, 0.3) if act else UIKit.card_color("trap")
+			if hl:
+				border = Color(0.6, 1.0, 1.0)
+			draw_style_box(UIKit.box(Color(0.14, 0.27, 0.22) if hl else Color(0.12, 0.22, 0.16), border, 8, 3 if hl else 2), r)
+			draw_circle(r.position + Vector2(16, 17), 11, UIKit.BLUE)
+			UIKit.text(self, r.position + Vector2(5, 22), str(slot + 1), 14, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER, 22)
+			UIKit.text(self, r.position + Vector2(32, 21), UIKit.backrow_card_label(sim, e), 13, Color.WHITE, HORIZONTAL_ALIGNMENT_LEFT, w - 36)
+			var st := UIKit.backrow_status(sim, e)
+			UIKit.text(self, r.position + Vector2(8, 41), "%s - %s" % [e["bridge_name"], st], 12, UIKit.GOLD if st == "ARMED" else UIKit.MUTED.lightened(0.2), HORIZONTAL_ALIGNMENT_LEFT, w - 12)
+			if e["revealed"]:
+				UIKit.text(self, r.position + Vector2(w - 62, 21), "revealed", 10, UIKit.HP_RED)
 
 
 class EnemyPanel extends Control:
+	## Enemy public info. Face-down cards stay "Face-down card" until the rules reveal them.
 	signal slot_clicked(slot: int)
 	var sim: RDSim
 	var team: int = 1
 	var targeting: bool = false
 	var debug_reveal: bool = false
+	var hover_slot: int = -1
+	var highlight_slot: int = -1
+
+	func _ready() -> void:
+		mouse_exited.connect(func(): hover_slot = -1)
 
 	func _process(_d: float) -> void:
 		queue_redraw()
 
-	func _slot_rect(slot: int) -> Rect2:
-		return Rect2(10, 118 + slot * 26, size.x - 20, 23)
+	func slot_rect(slot: int) -> Rect2:
+		return Rect2(10, 112 + slot * 34, size.x - 20, 31)
 
 	func _gui_input(event: InputEvent) -> void:
+		if event is InputEventMouseMotion:
+			hover_slot = -1
+			for slot in 5:
+				if slot_rect(slot).has_point(event.position):
+					hover_slot = slot
 		if event is InputEventMouseButton and event.pressed and event.button_index == MOUSE_BUTTON_LEFT:
 			for slot in 5:
-				if _slot_rect(slot).has_point(event.position):
+				if slot_rect(slot).has_point(event.position):
 					slot_clicked.emit(slot)
 					accept_event()
 
@@ -237,25 +273,32 @@ class EnemyPanel extends Control:
 		if sim.combat.has_boss_buff(team):
 			g += "   BOSS BUFF"
 		UIKit.text(self, Vector2(10, 104), g, 12, UIKit.GOLD)
-		for slot in pl.backrow.size():
-			var r := _slot_rect(slot)
-			var tr = pl.backrow[slot]
+		var entries: Array = RDView.public_backrow(sim, 1 - team, team)
+		for e in entries:
+			var slot := int(e["slot"])
+			var r := slot_rect(slot)
+			var occ: bool = e["occupied"]
 			var border := UIKit.BORDER
-			if targeting and tr != null:
+			if targeting and occ:
 				border = Color(1, 0.4, 1.0)
-			draw_style_box(UIKit.box(Color(0.14, 0.1, 0.12), border, 5, 2 if targeting and tr != null else 1), r)
-			if tr == null:
-				UIKit.text(self, r.position + Vector2(8, 16), "%d  -" % (slot + 1), 11, UIKit.MUTED)
-			else:
-				var known: bool = tr["revealed"] or debug_reveal
-				var name := sim.data.card_name(tr["id"]) if known else "Face-down card"
-				var st := "ACTIVATED" if tr["state"] == "activated" else ""
-				UIKit.text(self, r.position + Vector2(8, 16), "%d  %s @ %s %s" % [slot + 1, name, sim.map.bridges[int(tr["bridge"])]["name"], st], 11, Color(1, 0.85, 0.8) if known else UIKit.TEXT, HORIZONTAL_ALIGNMENT_LEFT, r.size.x - 12)
+			if slot == highlight_slot and occ:
+				border = Color(0.6, 1.0, 1.0)
+			draw_style_box(UIKit.box(Color(0.14, 0.1, 0.12), border, 5, 2 if (targeting or slot == highlight_slot) and occ else 1), r)
+			draw_circle(r.position + Vector2(14, 15.5), 10, UIKit.RED if occ else Color(0.25, 0.2, 0.22))
+			UIKit.text(self, r.position + Vector2(4, 20.5), str(slot + 1), 13, Color.WHITE, HORIZONTAL_ALIGNMENT_CENTER, 20)
+			if not occ:
+				UIKit.text(self, r.position + Vector2(30, 20), "empty", 11, UIKit.MUTED)
+				continue
+			var label := UIKit.backrow_card_label(sim, e)
+			if debug_reveal and not e["known"]:
+				label = "[DEBUG] " + sim.data.card_name(pl.backrow[slot]["id"])
+			UIKit.text(self, r.position + Vector2(30, 13), label, 12, Color(1, 0.85, 0.8) if e["known"] else UIKit.TEXT, HORIZONTAL_ALIGNMENT_LEFT, r.size.x - 36)
+			UIKit.text(self, r.position + Vector2(30, 27), "%s - %s" % [e["bridge_name"], UIKit.backrow_status(sim, e)], 10, UIKit.MUTED.lightened(0.2), HORIZONTAL_ALIGNMENT_LEFT, r.size.x - 36)
 		if debug_reveal:
 			var names: Array = []
 			for c in pl.hand:
 				names.append(sim.data.card_name(c["id"]))
-			draw_multiline_string(UIKit.font(), Vector2(10, 262), "[DEBUG] hand: " + ", ".join(names), HORIZONTAL_ALIGNMENT_LEFT, size.x - 20, 10, 3, UIKit.PURPLE)
+			draw_multiline_string(UIKit.font(), Vector2(10, 290), "[DEBUG] hand: " + ", ".join(names), HORIZONTAL_ALIGNMENT_LEFT, size.x - 20, 10, 2, UIKit.PURPLE)
 
 
 class ChainView extends Control:
@@ -296,10 +339,21 @@ class ChainView extends Control:
 		var mine := c.priority == my_team
 		var who2 := "YOUR RESPONSE" if mine else "Enemy deciding..."
 		UIKit.text(self, Vector2(10, yb + 14), "%s   slots left: %d" % [who2, c.open_slots()], 13, Color(1, 1, 0.6) if mine else UIKit.MUTED)
-		if c.auto_pass_left >= 0.0:
-			UIKit.text(self, Vector2(10, yb + 32), "no legal response - auto-pass %.1fs" % c.auto_pass_left, 11, UIKit.MUTED)
-		else:
+		var foot := footer_text()
+		if foot != "":
+			UIKit.text(self, Vector2(10, yb + 32), foot, 11, UIKit.MUTED)
+		elif mine:
 			UIKit.bar(self, Rect2(10, yb + 22, size.x - 20, 8), c.window_left / c.window_seconds(), Color(1, 0.8, 0.3))
+
+	## Anti-tell: the opponent's window never shows a timer or "no legal response" - those would
+	## leak whether they hold a response. Timers / auto-pass notes exist for our own window only.
+	func footer_text() -> String:
+		var c: RDCards = sim.cards
+		if not c.chain_active() or c.priority != my_team:
+			return ""
+		if c.auto_pass_left >= 0.0:
+			return "no legal response - auto-pass %.1fs" % c.auto_pass_left
+		return ""
 
 	func _target_text(l: Dictionary) -> String:
 		var t: Dictionary = l["target"]
@@ -316,3 +370,108 @@ class ChainView extends Control:
 		if int(l["bridge"]) >= 0:
 			return "trap @ %s" % sim.map.bridges[int(l["bridge"])]["name"]
 		return ""
+
+
+class ResponseBar extends Control:
+	## Sits right above the hand. During OUR response window it shows the latest Chain card, its
+	## target, the time left and a Pass button. During the OPPONENT's window it only says we are
+	## waiting (no timer, no "no legal response" note: anti-tell). Also shows the targeting prompt.
+	signal pass_pressed
+	var sim: RDSim
+	var my_team: int = 0
+	var playable_names: Array = []
+	var targeting_text: String = ""
+	var pass_btn: Button
+	var state: String = "hidden"      # hidden | respond | auto | waiting | targeting
+
+	func _ready() -> void:
+		mouse_filter = Control.MOUSE_FILTER_PASS
+		pass_btn = UIKit.button("PASS  (Space)", func(): pass_pressed.emit(), Vector2(190, 48))
+		pass_btn.add_theme_font_size_override("font_size", 18)
+		pass_btn.position = Vector2(size.x - 200, (size.y - 48) * 0.5)
+		add_child(pass_btn)
+
+	func _process(_d: float) -> void:
+		var c: RDCards = sim.cards
+		if c.chain_active() and c.priority == my_team:
+			state = "auto" if c.auto_pass_left >= 0.0 else "respond"
+		elif c.chain_active():
+			state = "waiting"
+		elif targeting_text != "":
+			state = "targeting"
+		else:
+			state = "hidden"
+		visible = state != "hidden"
+		pass_btn.visible = state == "respond"
+		queue_redraw()
+
+	func latest_link_text() -> String:
+		var c: RDCards = sim.cards
+		if not c.chain_active():
+			return ""
+		var l: Dictionary = c.chain[c.chain.size() - 1]
+		var who := "You" if int(l["owner"]) == my_team else "Enemy"
+		return "L%d  %s played %s  %s" % [c.chain.size(), who, sim.data.card_name(l["card_id"]), target_text(l)]
+
+	func target_text(l: Dictionary) -> String:
+		var t: Dictionary = l["target"]
+		if t.has("pos"):
+			var names: Array = []
+			var r := float(sim.data.cards[l["card_id"]].get("radius", 100))
+			for uid in sim.combat.heroes[my_team]:
+				var u: RDUnit = sim.unit_by_id[uid]
+				if u.alive and u.pos.distance_to(t["pos"]) <= r + u.radius:
+					names.append(u.def_id.capitalize())
+			return "-> area hitting your %s" % ", ".join(names) if not names.is_empty() else "-> area (none of your heroes)"
+		if t.has("hero") and int(t["hero"]) >= 0:
+			var u := sim.unit(int(t["hero"]))
+			if u:
+				return "-> %s %s" % ["your" if u.team == my_team else "enemy", sim.data.hero_name(u.def_id)]
+		if t.has("slot"):
+			return "-> %s Backrow %d" % ["your" if int(t["team"]) == my_team else "enemy", int(t["slot"]) + 1]
+		if t.has("unit"):
+			var s := sim.unit(int(t["unit"]))
+			if s:
+				return "-> %s %s" % ["your" if s.team == my_team else "enemy", "Inner Base" if s.kind == "base" else s.lane.capitalize() + " tower"]
+		if int(l.get("bridge", -1)) >= 0:
+			return "(trap at %s)" % sim.map.bridges[int(l["bridge"])]["name"]
+		return ""
+
+	func _draw() -> void:
+		if state == "hidden":
+			return
+		var c: RDCards = sim.cards
+		var border := UIKit.BORDER
+		var title := ""
+		var title_col := UIKit.TEXT
+		match state:
+			"respond":
+				border = Color(1, 0.85, 0.3)
+				title = "YOUR RESPONSE  -  %.1fs" % c.window_left
+				title_col = Color(1, 0.9, 0.45)
+			"auto":
+				border = UIKit.BORDER
+				title = "No legal response - passing..."
+				title_col = UIKit.MUTED
+			"waiting":
+				title = "Waiting for the enemy's response..."
+				title_col = UIKit.MUTED
+			"targeting":
+				border = UIKit.TEAL
+				title = "CHOOSE A TARGET"
+				title_col = UIKit.TEAL
+		draw_style_box(UIKit.box(Color(0.05, 0.06, 0.09, 0.93), border, 10, 2), Rect2(Vector2.ZERO, size))
+		var text_w := size.x - (220.0 if state == "respond" else 24.0)
+		UIKit.text(self, Vector2(14, 26), title, 19, title_col, HORIZONTAL_ALIGNMENT_LEFT, text_w)
+		if state == "targeting":
+			UIKit.text(self, Vector2(14, 54), targeting_text, 15, UIKit.TEXT, HORIZONTAL_ALIGNMENT_LEFT, text_w)
+			return
+		UIKit.text(self, Vector2(14, 52), latest_link_text(), 15, UIKit.TEXT, HORIZONTAL_ALIGNMENT_LEFT, text_w)
+		if state == "respond":
+			UIKit.bar(self, Rect2(14, 62, text_w - 14, 6), c.window_left / c.window_seconds(), Color(1, 0.8, 0.3))
+			var hint := "Playable now: %s   -   last card resolves first" % ", ".join(playable_names) if not playable_names.is_empty() else "Nothing playable - Pass"
+			if targeting_text != "":
+				hint = targeting_text
+			UIKit.text(self, Vector2(14, 84), hint, 13, UIKit.TEAL if targeting_text != "" else UIKit.MUTED.lightened(0.25), HORIZONTAL_ALIGNMENT_LEFT, text_w)
+		elif state == "waiting":
+			UIKit.text(self, Vector2(14, 78), "Chain slots left: %d   -   details in the Chain Stack panel" % c.open_slots(), 12, UIKit.MUTED, HORIZONTAL_ALIGNMENT_LEFT, text_w)
