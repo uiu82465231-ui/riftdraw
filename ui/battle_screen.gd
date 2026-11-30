@@ -140,7 +140,8 @@ func _build() -> void:
 	feedback.view = map_view
 	feedback.me = ME
 	feedback.banner_cb = banner
-	feedback.position = Vector2(342, 100)
+	# bottom-right corner of the map (forest): clear of the Tutorial / Challenge panels, lanes, towers and the hand
+	feedback.position = Vector2(1080, 626)
 	feedback.size = Vector2(500, 72)
 	feedback.visible = false
 	add_child(feedback)

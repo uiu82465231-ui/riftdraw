@@ -96,6 +96,7 @@ static func snapshot(sim: RDSim, speed: float = 1.0, paused: bool = false) -> Di
 	var tel := sim.telemetry.summary(sim)
 	return {
 		"phase": sim.phase, "time": snappedf(sim.game_time, 0.1), "round": sim.round_num, "decks": sim.deck_ids.duplicate(),
+		"sfx": {"muted": Sfx.muted, "count": Sfx.played.size(), "recent": Sfx.played.slice(maxi(0, Sfx.played.size() - 8))},
 		"round_left": snappedf(sim.round_time_left(), 0.1), "tick": sim.tick, "seed": sim.seed_value,
 		"speed": speed, "paused": paused, "winner": sim.winner, "end_reason": sim.end_reason,
 		"towers": towers, "bases": bases, "heroes": heroes, "players": players,

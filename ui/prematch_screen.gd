@@ -267,7 +267,7 @@ func _hero_row(hid: String) -> Control:
 	por.expand_mode = TextureRect.EXPAND_IGNORE_SIZE
 	por.stretch_mode = TextureRect.STRETCH_KEEP_ASPECT_CENTERED
 	h.add_child(por)
-	var name := UIKit.label("%s  (%s)%s" % [d["name"], d["role"], "  - rec." if locked else ""], 19, Color(String(d["color"])).lightened(0.3))
+	var name := UIKit.label(("%s  (recommended)" % d["name"]) if locked else ("%s  (%s)" % [d["name"], d["role"]]), 17 if locked else 19, Color(String(d["color"])).lightened(0.3))
 	name.custom_minimum_size = Vector2(272, 0)
 	name.clip_text = true
 	h.add_child(name)
