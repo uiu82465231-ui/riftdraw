@@ -20,9 +20,9 @@ LIFO Chain, 45s Round Draw + "Play 2 → Draw 1", Deck Out clock, Lv.1–10 auto
 ```powershell
 $G = "D:\Godot_v4.7.2-stable_win64.exe\Godot_v4.7.2-stable_win64_console.exe"
 & $G --headless --path D:\Projects\riftdraw --import                          # first time only (class cache)
-& $G --headless --path D:\Projects\riftdraw -s res://tests/run_tests.gd       # 44 core unit tests
+& $G --headless --path D:\Projects\riftdraw -s res://tests/run_tests.gd       # 45 core unit tests
 & $G --headless --path D:\Projects\riftdraw -s res://tests/ui_smoke.gd        # UI flows + full HUD match
-& $G --headless --path D:\Projects\riftdraw -s res://tests/autoplay.gd -- --matches 6 --cap 2   # AI-vs-AI balance
+& $G --headless --path D:\Projects\riftdraw -s res://tests/autoplay.gd -- --matches 6 --caps 2,3 --reveal   # AI-vs-AI cap comparison
 ```
 
 The test runner fails a test on any failed check **or** any script error raised while it runs.
