@@ -595,9 +595,8 @@ func _resolve_link(l: Dictionary, idx: int) -> void:
 			var s: RDUnit = sim.unit_by_id.get(int(l["target"]["unit"]), null)
 			if s != null and s.alive:
 				var marked := s.marked_until > t
-				var dmg := float(def["damage"]) * (float(def["marked_mult"]) if marked else 1.0)
 				var ks: RDUnit = sim.combat.hero_unit(owner, "knight")
-				var dealt: float = sim.combat.apply_damage(s, dmg, owner, ks.uid if ks else -1, 0.0, true)
+				var dealt: float = sim.combat.apply_damage(s, siege_strike_raw(s), owner, ks.uid if ks else -1, 0.0, true)
 				text = "deals %d%s" % [int(dealt), " (MARKED)" if marked else ""]
 			else:
 				text = "fizzles"
@@ -623,6 +622,46 @@ func _resolve_link(l: Dictionary, idx: int) -> void:
 	resolution_log.append(line)
 	sim.log_msg("  resolve " + line)
 	sim.emit_ev("link_resolved", {"link": idx, "card": l["card_id"], "owner": owner, "text": text, "target": l["target"]})
+
+
+## Siege Strike raw damage against a structure as it stands right now (x marked_mult if Marked).
+func siege_strike_raw(s: RDUnit) -> float:
+	var def := card_def("siege_strike")
+	return float(def["damage"]) * (float(def["marked_mult"]) if s.marked_until > sim.game_time else 1.0)
+
+
+## What `team` would see before firing at an enemy structure. Uses the same functions the resolution
+## uses (siege_strike_raw + RDCombat.damage_preview), so the preview matches the real damage.
+## All inputs are public: HP, Protected/Exposed, Mark timer, boss buff.
+func structure_preview(team: int, s: RDUnit) -> Dictionary:
+	var t: float = sim.game_time
+	var ks: RDUnit = sim.combat.hero_unit(team, "knight")
+	var protected: bool = s.kind == "base" and not sim.combat.base_vulnerable(s.team)
+	var mark_left := maxf(0.0, s.marked_until - t)
+	var strike := 0.0
+	if s.alive and not protected:
+		strike = sim.combat.damage_preview(s, siege_strike_raw(s), team, ks.uid if ks else -1, 0.0, true)
+	var marked_strike := 0.0
+	if s.alive and not protected:
+		marked_strike = sim.combat.damage_preview(s, float(card_def("siege_strike")["damage"]) * float(card_def("siege_strike")["marked_mult"]),
+			team, ks.uid if ks else -1, 0.0, true)
+	# Mark could run out while the Chain window is open (game time keeps moving in Tactical Slow).
+	var window_game := 0.0 if sim.pause_mode else window_seconds() * float(bal["tactical_slow_scale"])
+	return {"hp": s.hp, "max_hp": s.max_hp, "alive": s.alive, "protected": protected, "marked": mark_left > 0.0,
+		"mark_left": mark_left, "strike_damage": strike, "strike_if_marked": marked_strike,
+		"hp_after_strike": maxf(0.0, s.hp - strike), "kills": s.alive and not protected and strike >= s.hp,
+		"mark_may_expire": mark_left > 0.0 and mark_left < window_game + 0.25,
+		"knight_alive": ks != null and ks.alive}
+
+
+## Deck Out risk for `team` from public info only (deck count + draw progress).
+func draw_risk(team: int) -> Dictionary:
+	var pl: RDPlayer = sim.players[team]
+	var next_draws: bool = pl.progress + 1 >= int(bal["bonus_draw_every"])
+	return {"deck": pl.deck.size(), "progress": pl.progress, "next_play_draws": next_draws,
+		"next_play_loses": next_draws and pl.deck.is_empty(),
+		"next_play_empties": next_draws and pl.deck.size() == 1,
+		"loses_next_round": pl.deck.is_empty(), "round_left": sim.round_time_left()}
 
 
 func _resolve_breaker(l: Dictionary) -> String:

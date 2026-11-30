@@ -457,8 +457,9 @@ func _outgoing_mult(src: RDUnit, src_team: int, target: RDUnit) -> float:
 	return 1.0
 
 
-## Generic damage entry point. Returns damage dealt to HP + shields.
-func apply_damage(target: RDUnit, raw: float, src_team: int, src_uid: int, pen: float, true_damage: bool) -> float:
+## The damage apply_damage() would deal right now (before shields), without changing anything.
+## UI previews call this so the number shown is the number the sim will apply.
+func damage_preview(target: RDUnit, raw: float, src_team: int, src_uid: int, pen: float, true_damage: bool) -> float:
 	if not target.alive or raw <= 0.0:
 		return 0.0
 	if target.kind == "base" and not base_vulnerable(target.team):
@@ -468,6 +469,14 @@ func apply_damage(target: RDUnit, raw: float, src_team: int, src_uid: int, pen: 
 	if not true_damage:
 		var arm := maxf(0.0, target.armor - pen)
 		dmg *= float(bal["armor_k"]) / (float(bal["armor_k"]) + arm)
+	return dmg
+
+
+## Generic damage entry point. Returns damage dealt to HP + shields.
+func apply_damage(target: RDUnit, raw: float, src_team: int, src_uid: int, pen: float, true_damage: bool) -> float:
+	var dmg := damage_preview(target, raw, src_team, src_uid, pen, true_damage)
+	if dmg <= 0.0:
+		return 0.0
 	var total := dmg
 	for sh in target.shields:
 		if dmg <= 0.0:
