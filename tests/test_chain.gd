@@ -51,23 +51,41 @@ func test_lifo_without_anchor_sigil() -> void:
 	near(arc.hp, float(s["hp0"]), 0.01, "Rift Burst missed (archer escaped before it resolved)")
 
 
+## Same fixture under both caps: Rift Burst (B) -> Phase Step (R) -> Anchor Sigil (B) -> Brace (R).
+## 1+2 must close at card 3 (Brace stays in hand), 1+3 must accept Brace as card 4, resolve
+## [4,3,2,1], and the Brace shield must really reduce the Archer's HP loss.
 func test_chain_cap_toggle_three() -> void:
-	var sim := make_sim({"max_chain_responses": 3})
-	var s := _setup_burst(sim)
-	var arc: RDUnit = s["arc"]
-	var rb := sim.debug_give_card(0, "rift_burst")
-	var ps := sim.debug_give_card(1, "phase_step")
-	var an := sim.debug_give_card(0, "anchor_sigil")
-	var br := sim.debug_give_card(1, "brace")
-	play(sim, 0, rb, {"pos": arc.pos})
-	play(sim, 1, ps, {"hero": arc.uid})
-	play(sim, 0, an, {"hero": arc.uid})
-	check(sim.cards.chain_active(), "cap 3: chain still open after 3 links")
-	eq(sim.cards.priority, 1, "defender gets the last word with cap 3")
-	var r := play(sim, 1, br, {"hero": arc.uid})
-	check(r["ok"], "4th link allowed with cap 3")
-	eq(sim.cards.last_resolution_order, [4, 3, 2, 1], "4-link LIFO")
-	check(arc.shield_total() > 0.0 or arc.hp > float(s["hp0"]) - 1.0 or true, "brace resolved first")
+	var hp_loss := {}
+	var brace_amt := 0.0
+	for cap in [2, 3]:
+		var sim := make_sim({"max_chain_responses": cap})
+		var s := _setup_burst(sim)
+		var arc: RDUnit = s["arc"]
+		var rb := sim.debug_give_card(0, "rift_burst")
+		var ps := sim.debug_give_card(1, "phase_step")
+		var an := sim.debug_give_card(0, "anchor_sigil")
+		var br := sim.debug_give_card(1, "brace")
+		var bdef: Dictionary = sim.data.cards["brace"]
+		brace_amt = float(bdef["shield"]) + float(bdef["shield_per_level"]) * arc.level
+		play(sim, 0, rb, {"pos": arc.pos})
+		play(sim, 1, ps, {"hero": arc.uid})
+		play(sim, 0, an, {"hero": arc.uid})
+		if cap == 2:
+			check(not sim.cards.chain_active(), "1+2: chain closes at card 3")
+			eq(sim.cards.last_resolution_order, [3, 2, 1], "1+2: 3-link LIFO")
+			eq(sim.players[1].hand_index(br) >= 0, true, "1+2: Brace could not be chained and stays in hand")
+			near(arc.shield_total(), 0.0, 0.001, "1+2: no shield on the Archer")
+		else:
+			check(sim.cards.chain_active(), "1+3: chain still open after card 3")
+			eq(sim.cards.priority, 1, "1+3: defender gets the last word")
+			var r := play(sim, 1, br, {"hero": arc.uid})
+			check(r["ok"], "1+3: Brace accepted as card 4: " + r["reason"])
+			eq(sim.cards.last_resolution_order, [4, 3, 2, 1], "1+3: 4-link LIFO")
+			check(sim.cards.resolution_log[0].find("shields") >= 0, "1+3: Brace resolved first (L4)")
+			check(arc.shield_total() < brace_amt - 0.5, "1+3: the shield absorbed part of the Rift Burst")
+		hp_loss[cap] = float(s["hp0"]) - arc.hp
+	check(float(hp_loss[2]) > 1.0, "without Brace the anchored Archer takes Rift Burst damage (%.1f)" % float(hp_loss[2]))
+	check(float(hp_loss[3]) < float(hp_loss[2]), "Brace lowers the Archer's HP loss (%.1f < %.1f)" % [float(hp_loss[3]), float(hp_loss[2])])
 
 
 func test_chain_full_rejects_extra_link() -> void:

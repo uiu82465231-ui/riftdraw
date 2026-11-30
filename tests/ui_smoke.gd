@@ -27,6 +27,23 @@ func _frames(n: int) -> void:
 		await process_frame
 
 
+## Step the battle screen exactly n sim ticks (headless frames are too short to rely on real time).
+func _tick(b: BattleScreen, n: int) -> void:
+	var left := n
+	while left > 0:
+		var k := mini(left, 15)
+		b.acc += k * 0.05 + 0.0001
+		left -= k
+		await process_frame
+
+
+func _key(b: BattleScreen, code: int) -> void:
+	var ev := InputEventKey.new()
+	ev.keycode = code
+	ev.pressed = true
+	b._unhandled_key_input(ev)
+
+
 func _initialize() -> void:
 	OS.add_logger(errs)
 	_run()
@@ -139,6 +156,37 @@ func _run() -> void:
 	var bsp := v.world_to_screen(sim.map.bridges[3]["pos"], WorldMap3D.LANE_Y)
 	ck(v.pick_bridge(v.screen_to_world(bsp)) == 3, "clicking the South Ford in 3D targets bridge 3")
 
+	# pin <-> Backrow linking, both directions (real Backrow slot numbers)
+	if sim.players[0].backrow[0] == null:
+		sim.debug_set_trap(0, "false_crossing", 0, sim.game_time, sim.round_num)
+	await _frames(2)
+	var mv := InputEventMouseMotion.new()
+	mv.position = v.pin_screen(0, 0)
+	v._gui_input(mv)
+	await _frames(2)
+	ck(v.hover_pin == Vector2i(0, 0) and b.backrow_view.highlight_slot == 0, "hovering map pin 1 highlights our Backrow slot 1")
+	mv.position = v.pin_screen(1, ps)
+	v._gui_input(mv)
+	await _frames(2)
+	ck(b.enemy_panel.highlight_slot == ps and b.backrow_view.highlight_slot == -1, "hovering an enemy pin highlights the same-numbered enemy Backrow slot")
+	mv.position = Vector2(3, 3)
+	v._gui_input(mv)
+	var bm := InputEventMouseMotion.new()
+	bm.position = b.backrow_view.slot_rect(0).get_center()
+	b.backrow_view._gui_input(bm)
+	await _frames(2)
+	ck(v.highlight_pin == Vector2i(0, 0), "hovering Backrow slot 1 highlights map pin 1 (reverse direction)")
+	bm.position = Vector2(-500, -500)
+	b.backrow_view._gui_input(bm)
+	var em := InputEventMouseMotion.new()
+	em.position = b.enemy_panel.slot_rect(ps).get_center()
+	b.enemy_panel._gui_input(em)
+	await _frames(2)
+	ck(v.highlight_pin == Vector2i(1, ps), "hovering an enemy Backrow slot highlights its map pin")
+	ck(RDView.public_backrow(sim, 0, 1)[ps]["card_id"] == "", "enemy pin/slot UI source hides the face-down card")
+	em.position = Vector2(-500, -500)
+	b.enemy_panel._gui_input(em)
+
 	# orders + debug panel
 	var kn := sim.combat.hero_unit(0, "knight")
 	sim.submit({"type": "order_hero", "team": 0, "hero": kn.uid, "assignment": "jungle"})
@@ -149,6 +197,145 @@ func _run() -> void:
 	ck(errs.count == 0, "no script errors in manual flows" + ("" if errs.count == 0 else ": " + errs.last))
 	b.queue_free()
 	await _frames(2)
+
+	# --- response bar above the hand
+	var sim3 := RDSim.new(RDData.load_default(), {"seed": 5, "spawn_waves": false, "spawn_jungle": false, "spawn_boss": false})
+	sim3.quick_deploy()
+	var b3 := BattleScreen.new()
+	root.add_child(b3)
+	b3.start(sim3, false)
+	await _frames(4)
+	sim3.debug_clear_hand(0)
+	sim3.debug_clear_hand(1)
+	var brace3 := sim3.debug_give_card(0, "brace")
+	sim3.debug_give_card(0, "siege_strike")
+	var kn3 := sim3.combat.hero_unit(0, "knight")
+	var rb3 := sim3.debug_give_card(1, "rift_burst")
+	sim3.submit({"type": "play_card", "team": 1, "uid": rb3, "target": {"pos": kn3.pos}})
+	await _frames(3)
+	ck(b3.response_bar.visible and b3.response_bar.state == "respond", "response bar appears above the hand on our priority")
+	var lt: String = b3.response_bar.latest_link_text()
+	ck(lt.find("Rift Burst") >= 0 and lt.find("Knight") >= 0, "bar names the latest Chain card and its target (%s)" % lt)
+	ck(b3.response_bar.pass_btn.visible, "Pass button sits in the bar")
+	ck(b3.response_bar.playable_names == ["Brace"], "only the legal response lights up (Brace yes, Siege Strike no)")
+	b3._on_card_clicked(brace3)
+	await _frames(2)
+	ck(b3.selected_uid == brace3 and b3.response_bar.targeting_text != "", "selecting Brace shows the target prompt")
+	await _tick(b3, 90)
+	ck(not sim3.cards.chain_active(), "4s window timed out")
+	ck(b3.selected_uid == -1 and b3.map_view.target_mode == "", "selection + target highlights cleared when the window ended")
+	await _frames(2)
+	ck(not b3.response_bar.visible, "bar hides after the chain")
+	sim3.players[1].hero_cmd_ready["vesper"] = 0.0
+	var rb4 := sim3.debug_give_card(1, "rift_burst")
+	sim3.submit({"type": "play_card", "team": 1, "uid": rb4, "target": {"pos": kn3.pos}})
+	await _frames(2)
+	_key(b3, KEY_SPACE)
+	await _frames(2)
+	ck(not sim3.cards.chain_active(), "Space passes the response window")
+	# anti-tell: the enemy's window looks the same whether or not they hold a legal response
+	var states: Array = []
+	for enemy_card in ["siege_strike", "brace"]:
+		sim3.debug_clear_hand(1)
+		sim3.debug_give_card(1, enemy_card)
+		sim3.players[0].hero_cmd_ready["vesper"] = 0.0
+		var my_rb := sim3.debug_give_card(0, "rift_burst")
+		var red_vesper := sim3.combat.hero_unit(1, "vesper")
+		b3._submit({"type": "play_card", "uid": my_rb, "target": {"pos": red_vesper.pos}})
+		await _frames(2)
+		states.append([b3.response_bar.state, b3.chain_view.footer_text(), b3.response_bar.pass_btn.visible])
+		await _tick(b3, 40)
+		if sim3.cards.chain_active():
+			sim3.submit({"type": "pass", "team": 1})
+		await _frames(2)
+	ck(states[0] == ["waiting", "", false] and states[0] == states[1], "enemy window shows the same waiting state with or without a legal response %s" % str(states))
+	ck(errs.count == 0, "no script errors in response-bar flows" + ("" if errs.count == 0 else ": " + errs.last))
+	b3.queue_free()
+	await _frames(2)
+
+	# --- tutorial: Deploy -> trap -> Chain (Pass fail, timeout fail, Retry) -> Brace -> Draw -> Win -> real match
+	var main_script: GDScript = load("res://scenes/main.gd")
+	var m: Node = main_script.new()
+	root.add_child(m)
+	await _frames(3)
+	ck(m.current is PrematchScreen and not m.current.tutorial_mode, "start screen = Deploy with a Tutorial entry")
+	m.show_tutorial_deploy()
+	await _frames(3)
+	var tp: PrematchScreen = m.current
+	ck(tp.tutorial_mode and tp.confirm_btn.disabled, "tutorial 1/5: Confirm waits for the Knight's lane")
+	tp.choose_lane("knight", "bot")
+	ck(not tp.confirm_btn.disabled, "one lane pick enables Confirm Lineup (others recommended)")
+	tp._confirm()
+	await _frames(5)
+	var tb: BattleScreen = m.current
+	var td: TutorialDirector = tb.tutorial
+	ck(td != null and td.step == "trap" and tb.map_view.tutorial_bridge == 4, "tutorial 2/5: Bot Bridge highlighted for a Bot-lane Knight")
+	var tsim: RDSim = tb.sim
+	tb._on_card_clicked(int(td.uids["siege_strike"]))
+	ck(tb.selected_uid == -1, "tutorial blocks other cards")
+	tb._on_card_clicked(int(td.uids["false_crossing"]))
+	tb._on_map_click(tsim.map.bridges[2]["pos"], MOUSE_BUTTON_LEFT)
+	ck(tsim.players[0].backrow_count() == 0, "wrong crossing is rejected without breaking the tutorial")
+	tb._on_card_clicked(int(td.uids["false_crossing"]))
+	tb._on_map_click(tsim.map.bridges[4]["pos"], MOUSE_BUTTON_LEFT)
+	await _frames(3)
+	ck(td.step == "trap_done" and tb.backrow_view.highlight_slot == 0 and tb.map_view.highlight_pin == Vector2i(0, 0), "trap Set: Backrow 1 and pin 1 highlighted together")
+	td._on_next()
+	var g := 0
+	while td.step != "chain" and g < 30:
+		await _tick(tb, 4)
+		g += 1
+	ck(td.step == "chain" and tb.response_bar.state == "respond", "tutorial 3/5: scripted enemy opened a Chain, response bar up")
+	_key(tb, KEY_SPACE)
+	await _frames(3)
+	ck(td.step == "fail" and td.fail_reason.find("passed") >= 0, "passing instead of Brace -> fail panel with Retry")
+	td._retry_btn.emit_signal("pressed")
+	await _frames(5)
+	tb = m.current
+	td = tb.tutorial
+	g = 0
+	while td.step != "chain" and g < 30:
+		await _tick(tb, 4)
+		g += 1
+	await _tick(tb, 250)
+	await _frames(2)
+	ck(td.step == "fail" and td.fail_reason.find("Time ran out") >= 0, "timing out -> fail panel (no soft-lock)")
+	td._retry_btn.emit_signal("pressed")
+	await _frames(5)
+	tb = m.current
+	td = tb.tutorial
+	g = 0
+	while td.step != "chain" and g < 30:
+		await _tick(tb, 4)
+		g += 1
+	tb._on_card_clicked(int(td.uids["brace"]))
+	tb._on_hero_panel_clicked(td.knight_uid)
+	await _frames(3)
+	ck(td.step == "brace_ok" and td._result_text.find("absorbed") >= 0, "Brace on the Knight -> result explains the absorbed damage")
+	td._on_next()
+	await _frames(1)
+	ck(td.step == "draw" and td._body.text.find("Deck") >= 0, "tutorial 4/5: Play 2 -> Draw 1 shown after the real bonus draw")
+	td._on_next()
+	ck(td.step == "win" and td._body.text.find("Outer Tower") >= 0 and td._body.text.find("empty deck") >= 0, "tutorial 5/5: two-line win summary")
+	td._play_btn.emit_signal("pressed")
+	await _frames(5)
+	var nb: BattleScreen = m.current
+	ck(nb.tutorial == null and not nb.sim.pause_mode and nb.sim.max_chain_responses == 2 and nb.sim.controllers[1] is RDAI, "real match after the tutorial uses normal settings (Tactical Slow, 1+2, standard AI)")
+	# Skip mid-tutorial -> normal Deploy -> normal match
+	m.show_tutorial_deploy()
+	await _frames(3)
+	(m.current as PrematchScreen).choose_lane("knight", "top")
+	(m.current as PrematchScreen)._confirm()
+	await _frames(5)
+	(m.current as BattleScreen).tutorial._skip_btn.emit_signal("pressed")
+	await _frames(4)
+	ck(m.current is PrematchScreen and not m.current.tutorial_mode, "Skip returns to the normal Deploy screen")
+	(m.current as PrematchScreen)._confirm()
+	await _frames(5)
+	ck(m.current is BattleScreen and (m.current as BattleScreen).tutorial == null and not (m.current as BattleScreen).sim.pause_mode, "normal match after Skip carries no tutorial state")
+	ck(errs.count == 0, "no script errors in the tutorial flow" + ("" if errs.count == 0 else ": " + errs.last))
+	m.queue_free()
+	await _frames(3)
 
 	# --- autopilot match through the HUD at 4x
 	var sim2 := RDSim.new(RDData.load_default(), {"seed": 11})
